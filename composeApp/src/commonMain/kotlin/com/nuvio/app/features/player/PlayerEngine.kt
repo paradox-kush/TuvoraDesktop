@@ -72,6 +72,8 @@ interface PlayerEngineController {
     ) {}
     fun setSubtitleVisible(visible: Boolean) {}
     fun setSubtitleDelayMs(delayMs: Int) {}
+    val supportsAssStyleCustomization: Boolean get() = false
+    val rendersAssNatively: Boolean get() = false
     /** Whether [setAudioDelayMs] has an effect; the player hides the audio delay control otherwise. */
     val supportsAudioDelay: Boolean get() = false
     /** Plays the audio [delayMs] later than the video; negative values play it earlier. */
@@ -84,6 +86,10 @@ interface PlayerEngineController {
     fun isCenterMixActive(): Boolean = false
     /** Center channel level in the downmix, from [CENTER_MIX_LEVEL_MIN_DB] to [CENTER_MIX_LEVEL_MAX_DB]. */
     fun setCenterMixLevelDb(db: Int) {}
+    /** Whether [setNightMode] has an effect; the player hides the night mode control otherwise. */
+    val supportsNightMode: Boolean get() = false
+    /** Lifts dialogue and quiet sounds by the [mode]'s level; [NightMode.OFF] leaves the audio as mixed. */
+    fun setNightMode(mode: NightMode) {}
     fun configureIosVideoOutput(settings: PlayerSettingsUiState) {}
     fun updateNowPlayingMetadata(info: PlayerNowPlayingInfo) {}
     fun clearNowPlayingInfo() {}
@@ -252,6 +258,7 @@ data class PlayerControlsState(
     val subtitleBuiltInTabLabel: String = "Built-in",
     val subtitleAddonsTabLabel: String = "Addons",
     val subtitleStyleTabLabel: String = "Style",
+    val customSubtitleStyleLabel: String = "Customize ASS/SSA styling",
     val forcedLabel: String = "Forced",
     val noneLabel: String = "None",
     val fetchSubtitlesLabel: String = "Tap to fetch subtitles",
@@ -383,6 +390,8 @@ data class PlayerControlsState(
     val isLoadingAddonSubtitles: Boolean = false,
     val selectedAddonSubtitleId: String = "",
     val useCustomSubtitles: Boolean = false,
+    val showCustomSubtitleStyleToggle: Boolean = false,
+    val customSubtitleStylingEnabled: Boolean = false,
     val subtitleStyle: SubtitleStyleState = SubtitleStyleState.DEFAULT,
     val subtitleDelayMs: Int = 0,
     val hasSelectedAddonSubtitle: Boolean = false,
@@ -403,6 +412,8 @@ data class PlayerControlsState(
     val chaptersPanelTitle: String = "Chapters",
     val chapterRemainingTemplate: String = "{time} left",
     val autoSyncedLabel: String = "Auto synced",
+    val subtitleSyncState: String = "",
+    val subtitleSyncStateLabel: String = "",
     val streamInfoLabel: String = "Stream info",
     val streamInfoSections: List<PlayerControlInfoSection> = emptyList(),
 )
@@ -483,6 +494,7 @@ data class PlayerControlSubtitleOptionItem(
     val sourceLabel: String = "",
     val title: String = "",
     val metadata: String = "",
+    val formatBadge: String = "",
     val isSelected: Boolean = false,
     val isAutoSynced: Boolean = false,
 )

@@ -45,7 +45,6 @@ import com.nuvio.app.features.servers.rememberPinnedPlayback
 import com.nuvio.app.features.servers.serverAuthority
 import com.nuvio.app.features.autosync.AutoSyncMpvCoordinator
 import com.nuvio.app.features.autosync.DesktopAutoSyncMpvPlatform
-import com.nuvio.app.features.autosync.withAutoSyncMessage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
@@ -204,14 +203,7 @@ private fun NativePlayerSurface(
     val hostFirstFullSizePaintComplete = remember { mutableStateOf(false) }
     val playbackHeaders = remember(sourceHeaders) { sanitizePlaybackHeaders(sourceHeaders) }
     val latestExternalSubtitles = rememberUpdatedState(externalSubtitles)
-    val latestPlayerControlsState = rememberUpdatedState(playerControlsState)
     val autoSyncScope = rememberCoroutineScope()
-    // Kept across sources so its message count, part of the overlay's notification token, only grows.
-    val autoSyncPlatform = remember {
-        DesktopAutoSyncMpvPlatform(
-            currentNotificationToken = { latestPlayerControlsState.value.notificationToken },
-        )
-    }
     val autoSyncCoordinator = remember(sourceUrl, playbackHeaders, autoSyncScope, autoSyncMayProbeSource) {
         AutoSyncMpvCoordinator(
             scope = autoSyncScope,
@@ -224,7 +216,7 @@ private fun NativePlayerSurface(
                     .orEmpty()
             },
             getPreferredLanguage = { PlayerSettingsRepository.uiState.value.preferredSubtitleLanguage },
-            platform = autoSyncPlatform,
+            platform = DesktopAutoSyncMpvPlatform,
             // AutoSyncSourcePolicy: an own-source / live / catch-up link is never range-probed.
             mayProbeSource = autoSyncMayProbeSource,
         )
@@ -236,8 +228,7 @@ private fun NativePlayerSurface(
         // setSubtitleUri replaces the external subtitles, so the retimed copy takes the original's place.
         autoSyncCoordinator.wrap(controller) { _, path -> controller.setSubtitleUri(path) }
     }
-    val controlsState = playerControlsState.withAutoSyncMessage(autoSyncPlatform.message)
-    val latestControlsState = rememberUpdatedState(controlsState)
+    val latestControlsState = rememberUpdatedState(playerControlsState)
     val latestOnPlayerControlsAction = rememberUpdatedState(onPlayerControlsAction)
     val latestOnPlayerControlsEvent = rememberUpdatedState(onPlayerControlsEvent)
     val latestOnPlayerControlsScrubChange = rememberUpdatedState(onPlayerControlsScrubChange)
@@ -358,9 +349,9 @@ private fun NativePlayerSurface(
         controller.setLiveBuffer(liveBufferPlan)
     }
 
-    LaunchedEffect(controller, controlsState) {
-        controller.updateControls(controlsState)
-        DesktopPlayerPictureInPicture.setWindowTitle(controlsState.pipWindowTitle)
+    LaunchedEffect(controller, playerControlsState) {
+        controller.updateControls(playerControlsState)
+        DesktopPlayerPictureInPicture.setWindowTitle(playerControlsState.pipWindowTitle)
     }
 
     LaunchedEffect(controller) {

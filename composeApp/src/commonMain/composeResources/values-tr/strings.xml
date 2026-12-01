@@ -338,6 +338,7 @@
     <string name="compose_nav_library">Kitaplık</string>
     <string name="compose_nav_profile">Profil</string>
     <string name="compose_nav_search">Ara</string>
+    <string name="compose_nav_settings">Ayarlar</string>
     <string name="compose_player_audio_tracks">Ses parçaları</string>
     <string name="compose_player_audio">Ses</string>
     <string name="compose_player_auto_sync">Otomatik Senkronizasyon</string>
@@ -868,6 +869,7 @@
     <string name="settings_meta_trailers_description">Fragman alanı ve oynatma kısayolları.</string>
     <string name="settings_notifications_disabled_in_app">Tuvora'da bildirimler şu anda kapalı.</string>
     <string name="settings_notifications_episode_release_alerts">Yeni bölüm bildirimleri</string>
+    <string name="settings_notifications_episode_release_alerts_description">Kaydettiğin bir dizinin yeni bölümü yayınlandığında yerel bildirim planla.</string>
     <string name="settings_notifications_permission_disabled">Tuvora için sistem bildirimleri kapalı. Uyarıları ve test bildirimlerini almak için aç.</string>
     <string name="settings_notifications_scheduled_count">Bu cihazda şu anda %1$d yayın bildirimi planlı.</string>
     <string name="settings_notifications_section_alerts">UYARILAR</string>
@@ -1561,6 +1563,7 @@
     <string name="library_remove_message">%1$s kitaplığından kaldırılsın mı?</string>
     <string name="library_remove_title">Kitaplıktan kaldırılsın mı?</string>
     <string name="media_movie">Film</string>
+    <string name="notifications_channel_episode_releases_description">Kaydedilen bir dizinin yeni bölümü çıktığında uyarır.</string>
     <string name="notifications_test_preview_body">Yeni bölüm bildirimi önizlemesi.</string>
     <string name="notifications_test_send_failed">Test bildirimi gönderilemedi.</string>
     <string name="notifications_test_sent_for">%1$s için test bildirimi gönderildi.</string>
@@ -1774,6 +1777,10 @@
     <string name="media_movies">Filmler</string>
     <string name="media_series">Diziler</string>
     <string name="media_tv">TV</string>
+    <string name="notifications_episode_release_body_code">%1$s şimdi yayında</string>
+    <string name="notifications_episode_release_body_code_title">%1$s • %2$s şimdi yayında</string>
+    <string name="notifications_episode_release_body_generic">Yeni bölüm şimdi yayında</string>
+    <string name="notifications_episode_release_body_title">%1$s şimdi yayında</string>
     <string name="notifications_channel_episode_releases_name">Yeni bölüm bildirimleri</string>
     <string name="parental_alcohol">Alkol/Madde Kullanımı</string>
     <string name="parental_frightening">Korkutucu</string>
@@ -2081,6 +2088,7 @@
     <string name="cw_airs_date">Yayın tarihi: %1$s</string>
     <string name="cw_airs_today">Bugün yayında</string>
     <string name="cw_airs_tomorrow">Yarın yayında</string>
+    <string name="cw_airs_in_days_format">Yayın tarihi: %1$d gün sonra</string>
     <plurals name="cw_airs_in_days">
         <item quantity="one">Yayın tarihi: %1$d gün sonra</item>
         <item quantity="other">Yayın tarihi: %1$d gün sonra</item>
@@ -2088,6 +2096,7 @@
     <string name="cw_airs_date_short">%1$s</string>
     <string name="cw_airs_today_short">Bugün</string>
     <string name="cw_airs_tomorrow_short">Yarın</string>
+    <string name="cw_airs_in_days_short_format">%1$d gün sonra</string>
     <plurals name="cw_airs_in_days_short">
         <item quantity="one">%1$d gün sonra</item>
         <item quantity="other">%1$d gün sonra</item>
@@ -2161,6 +2170,8 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
         <item quantity="one">%d başlık</item>
         <item quantity="other">%d başlık</item>
     </plurals>
+    <string name="entity_browse_title_count_one">%1$d başlık</string>
+    <string name="entity_browse_title_count_other">%1$d başlık</string>
     <string name="layout_overall_ratings">Genel Puanlar</string>
     <string name="layout_overall_ratings_sub_on">Standart ve TMDB puanları gösterilir.</string>
     <string name="layout_overall_ratings_sub_off">Standart ve TMDB puanları gizlenir. Detay sayfalarında MDBList sağlayıcı ayarları önceliklidir.</string>
@@ -2586,9 +2597,4 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
     <string name="library_watched_filter_watched">İzlendi</string>
     <string name="library_watched_filter_unwatched">İzlenmemiş</string>
     <string name="subtitle_outline_width">Dış çizgi genişliği</string>
-    <string name="compose_nav_settings">Ayarlar</string>
-    <string name="cw_airs_in_days_format">Yayın tarihi: %1$d gün sonra</string>
-    <string name="cw_airs_in_days_short_format">%1$d gün sonra</string>
-    <string name="entity_browse_title_count_one">%1$d başlık</string>
-    <string name="entity_browse_title_count_other">%1$d başlık</string>
 </resources>

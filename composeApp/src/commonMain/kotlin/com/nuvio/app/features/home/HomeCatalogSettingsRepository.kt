@@ -194,19 +194,25 @@ object HomeCatalogSettingsRepository {
         _uiState.value = HomeCatalogSettingsUiState()
     }
 
-    suspend fun syncCatalogs(addons: List<ManagedAddon>) = withContext(Dispatchers.Default) {
+    suspend fun syncCatalogs(
+        addons: List<ManagedAddon>,
+        catalogDefinitions: List<HomeCatalogDefinition>? = null,
+    ) = withContext(Dispatchers.Default) {
         syncMutex.withLock {
-            syncCatalogsInternal(addons)
+            syncCatalogsInternal(addons, catalogDefinitions)
         }
     }
 
-    private fun syncCatalogsInternal(addons: List<ManagedAddon>) {
+    private fun syncCatalogsInternal(
+        addons: List<ManagedAddon>,
+        catalogDefinitions: List<HomeCatalogDefinition>?,
+    ) {
         ensureLoaded()
         val collections = CollectionRepository.collections.value
         val syncInput = CatalogSyncInput(addons, collections, Locale.current.toLanguageTag(), ServerRepository.uiState.value.revision)
         val contributedChanged = refreshContributedDefinitions()
         if (lastCatalogSync == syncInput && !contributedChanged) return
-        definitions = buildHomeCatalogDefinitions(addons)
+        definitions = catalogDefinitions ?: buildHomeCatalogDefinitions(addons)
         collectionDefinitions = buildCollectionDefinitions(collections)
         lastCatalogSync = syncInput
         lastCollectionSync = lastCollectionSync?.takeIf {

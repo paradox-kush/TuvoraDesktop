@@ -4,6 +4,7 @@ import com.nuvio.app.features.auth.AccountSessionPrompts
 import com.nuvio.app.features.profiles.ProfileSwitchController
 import com.nuvio.app.features.settings.PreloadAppBrandWordmark
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -24,8 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.controller.ControllerFocusEngine
@@ -41,7 +42,6 @@ import com.nuvio.app.core.sync.SyncManager
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.NativeProfileSwitcherController
 import com.nuvio.app.core.ui.NativeTabBridge
-import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.nuvio
@@ -71,6 +71,7 @@ import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.navigation.AppRoute
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -123,7 +124,6 @@ internal fun AppGate(
             useNativeTabBar = useNativeTabBar,
             useTabletFloatingTabBar = useTabletFloatingTabBar,
             ownsAppRuntime = ownsAppRuntime,
-            showLaunchOverlay = appGateController == null,
             onNavigate = onNavigate,
             onGoBack = onGoBack,
             onReplace = onReplace,
@@ -194,11 +194,12 @@ internal fun AppGate(
         }
     }
     var profileSelectionLoading by rememberSaveable { mutableStateOf(false) }
-    var profileSelectionTransitionActive by rememberSaveable { mutableStateOf(false) }
     var skipProfileSelectionEnterAnimation by remember { mutableStateOf(false) }
     var mainContentStarted by rememberSaveable { mutableStateOf(false) }
+    var hoveredProfileColor by remember { mutableStateOf<Color?>(null) }
     var switchingProfile by remember { mutableStateOf<NuvioProfile?>(null) }
-    val gateScope = rememberCoroutineScope()
+    var renderedContentReady by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val externalMainContentReady = if (!renderMainContent && appGateController != null) {
         val ready by appGateController.mainContentReady.collectAsStateWithLifecycle()
         ready
@@ -235,7 +236,6 @@ internal fun AppGate(
         }
     }
 
-
     LaunchedEffect(gateScreen, renderMainContent, onMainContentMountChanged) {
         if (renderMainContent) return@LaunchedEffect
         when (gateScreen) {
@@ -259,7 +259,6 @@ internal fun AppGate(
         appGateController?.profileSelectionRequests?.collect {
             autoSkipProfileSelection = false
             profileSelectionLoading = false
-            profileSelectionTransitionActive = false
             skipProfileSelectionEnterAnimation = true
             gateScreen = AppGateScreen.ProfileSelection.name
         }
@@ -352,14 +351,12 @@ internal fun AppGate(
             if (it is kotlinx.coroutines.CancellationException) throw it
             pendingProfileSwitch = null
             profileSelectionLoading = false
-            profileSelectionTransitionActive = false
             gateScreen = AppGateScreen.ProfileSelection.name
         }
     }
 
     fun enterProfileGate(profiles: List<NuvioProfile>, syncOnEnter: Boolean) {
         profileSelectionLoading = false
-        profileSelectionTransitionActive = false
         if (profiles.isEmpty()) {
             autoSkipProfileSelection = true
             gateScreen = AppGateScreen.ProfileSelection.name
@@ -384,6 +381,19 @@ internal fun AppGate(
         }
     }
 
+    // Entering with the cached profiles runs outside the effect below. That effect restarts
+    // whenever the network condition settles (Unknown -> Checking -> Online) or the session is
+    // validated, and each restart used to cancel the profile switch and start it over, so the
+    // app only showed its content after the server had answered.
+    var cachedProfileEntry by remember { mutableStateOf<Job?>(null) }
+
+    fun enterWithCachedProfiles(cachedProfiles: List<NuvioProfile>) {
+        if (cachedProfileEntry?.isActive == true) return
+        cachedProfileEntry = scope.launch {
+            enterProfileGate(cachedProfiles, syncOnEnter = false)
+        }
+    }
+
     LaunchedEffect(authState, networkStatusUiState.condition, profileState.profiles) {
         if (gateScreen == AppGateScreen.ProfileSwitching.name) return@LaunchedEffect
         val cachedProfiles = profileState.profiles
@@ -400,18 +410,18 @@ internal fun AppGate(
         when (authState) {
             is AuthState.Loading -> {
                 if (hasCachedProfileAccess) {
-                    enterProfileGate(cachedProfiles, syncOnEnter = false)
+                    enterWithCachedProfiles(cachedProfiles)
                 } else {
                     gateScreen = AppGateScreen.Loading.name
                 }
             }
             is AuthState.Unauthenticated -> {
                 if (allowCachedProfileAccess) {
-                    enterProfileGate(cachedProfiles, syncOnEnter = false)
+                    enterWithCachedProfiles(cachedProfiles)
                 } else {
+                    cachedProfileEntry?.cancel()
                     ProfileRepository.clearInMemory()
                     profileSelectionLoading = false
-                    profileSelectionTransitionActive = false
                     gateScreen = AppGateScreen.Auth.name
                 }
             }
@@ -422,6 +432,10 @@ internal fun AppGate(
                 // default local profile BEFORE the profile gate so it auto-skips into the app
                 // instead of an empty "Who's watching?" grid. No-op for a signed-in account.
                 ProfileRepository.ensureDefaultLocalProfile()
+                // An entry with the cached profile that is still running selects the same
+                // profile; let it finish rather than switching to it again. The main content
+                // pulls the profile from the server once the session is authenticated.
+                cachedProfileEntry?.join()
                 if (gateScreen == AppGateScreen.Loading.name || gateScreen == AppGateScreen.Auth.name) {
                     enterProfileGate(ProfileRepository.state.value.profiles, syncOnEnter = true)
                 }
@@ -462,43 +476,39 @@ internal fun AppGate(
         }
     }
 
-    val profileOverlayVisible =
-        gateScreen == AppGateScreen.ProfileSelection.name || profileSelectionLoading
-    val profileOverlayState = remember {
-        MutableTransitionState(profileOverlayVisible)
+    val mainContentReady = if (renderMainContent) renderedContentReady else externalMainContentReady
+    val launchScreenVisible = when (gateScreen) {
+        // Fork: ProfileSwitching (ProfileSwitchController running) shows the same loading launch screen.
+        AppGateScreen.Loading.name, AppGateScreen.ProfileSelection.name, AppGateScreen.ProfileSwitching.name -> true
+        AppGateScreen.Main.name -> profileSelectionLoading || !mainContentReady
+        else -> false
     }
-    profileOverlayState.targetState = profileOverlayVisible
-    val launchOverlayVisible =
-        !renderMainContent &&
-            gateScreen == AppGateScreen.Main.name &&
-            !externalMainContentReady
-    val launchOverlayState = remember {
-        MutableTransitionState(launchOverlayVisible)
+    val launchScreenState = remember {
+        MutableTransitionState(launchScreenVisible)
     }
-    launchOverlayState.targetState = launchOverlayVisible
+    launchScreenState.targetState = launchScreenVisible
+    var launchScreenShowsProfiles by remember { mutableStateOf(false) }
+    if (launchScreenVisible) {
+        launchScreenShowsProfiles =
+            gateScreen == AppGateScreen.ProfileSelection.name && !profileSelectionLoading
+    }
 
     LaunchedEffect(
         renderMainContent,
         gateScreen,
         externalMainContentReady,
         profileSelectionLoading,
-        profileOverlayState.currentState,
-        profileOverlayState.isIdle,
-        launchOverlayState.currentState,
-        launchOverlayState.isIdle,
+        launchScreenState.currentState,
+        launchScreenState.isIdle,
         onAppReady,
     ) {
         if (renderMainContent) return@LaunchedEffect
-        val overlaysHidden =
-            profileOverlayState.isIdle &&
-                !profileOverlayState.currentState &&
-                launchOverlayState.isIdle &&
-                !launchOverlayState.currentState
+        val launchScreenHidden = launchScreenState.isIdle && !launchScreenState.currentState
         reportAppReady(
             gateScreen == AppGateScreen.Main.name &&
                 externalMainContentReady &&
                 !profileSelectionLoading &&
-                overlaysHidden,
+                launchScreenHidden,
         )
     }
 
@@ -507,22 +517,24 @@ internal fun AppGate(
             targetState = gateScreen,
             label = "app_gate",
             transitionSpec = {
-                (fadeIn(tween(400)) + scaleIn(tween(400), initialScale = 0.94f))
-                    .togetherWith(fadeOut(tween(250)))
+                val enter = if (targetState == AppGateScreen.Main.name) {
+                    EnterTransition.None
+                } else {
+                    fadeIn(tween(400)) + scaleIn(tween(400), initialScale = 0.94f)
+                }
+                enter.togetherWith(fadeOut(tween(250)))
             },
         ) { currentGate ->
             when (currentGate) {
                 AppGateScreen.Loading.name,
                 AppGateScreen.ProfileSwitching.name,
+                AppGateScreen.ProfileSelection.name,
                 -> {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(MaterialTheme.nuvio.colors.background),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        NuvioLoadingIndicator()
-                    }
+                    )
                 }
                 AppGateScreen.Auth.name -> {
                     AuthScreen(
@@ -530,13 +542,6 @@ internal fun AppGate(
                             .fillMaxSize()
                             .background(MaterialTheme.nuvio.colors.background)
                             .padding(LocalVerticalBarPadding.current),
-                    )
-                }
-                AppGateScreen.ProfileSelection.name -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.nuvio.colors.background),
                     )
                 }
                 AppGateScreen.ProfileEdit.name -> {
@@ -552,6 +557,9 @@ internal fun AppGate(
                 }
                 AppGateScreen.Main.name -> {
                     if (renderMainContent) {
+                        DisposableEffect(Unit) {
+                            onDispose { renderedContentReady = false }
+                        }
                         MainAppContent(
                             initialTab = initialTab,
                             initialRoute = initialRoute,
@@ -559,7 +567,6 @@ internal fun AppGate(
                             useNativeTabBar = useNativeTabBar,
                             useTabletFloatingTabBar = useTabletFloatingTabBar,
                             ownsAppRuntime = ownsAppRuntime,
-                            showLaunchOverlay = !profileSelectionLoading,
                             onNavigate = onNavigate,
                             onGoBack = onGoBack,
                             onReplace = onReplace,
@@ -567,6 +574,7 @@ internal fun AppGate(
                             onTabTitles = onTabTitles,
                             appGateController = appGateController,
                             onRootContentReady = { ready ->
+                                renderedContentReady = ready
                                 if (ready) {
                                     profileSelectionLoading = false
                                 }
@@ -577,7 +585,6 @@ internal fun AppGate(
                             onSwitchProfile = {
                                 autoSkipProfileSelection = false
                                 profileSelectionLoading = false
-                                profileSelectionTransitionActive = false
                                 skipProfileSelectionEnterAnimation = false
                                 gateScreen = AppGateScreen.ProfileSelection.name
                             },
@@ -588,23 +595,9 @@ internal fun AppGate(
         }
 
         androidx.compose.animation.AnimatedVisibility(
-            visibleState = launchOverlayState,
-            enter = fadeIn(tween(400)),
-            exit = fadeOut(tween(400)),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            AppLaunchOverlay(
-                profile = switchingProfile
-                    ?: profileState.activeProfile
-                    ?: profileState.profiles.firstOrNull(),
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
-        androidx.compose.animation.AnimatedVisibility(
-            visibleState = profileOverlayState,
+            visibleState = launchScreenState,
             enter = if (skipProfileSelectionEnterAnimation) {
-                androidx.compose.animation.EnterTransition.None
+                EnterTransition.None
             } else {
                 fadeIn(tween(400))
             },
@@ -613,7 +606,7 @@ internal fun AppGate(
                 .fillMaxSize()
                 .zIndex(NuvioTokens.Z.dialog),
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            if (gateScreen == AppGateScreen.ProfileSelection.name || profileSelectionLoading) {
                 // The picker is a Compose-owned screen: keep the spatial engine out of it so its
                 // selection never activates items on the main content hidden underneath the gate.
                 DisposableEffect(Unit) {
@@ -633,6 +626,20 @@ internal fun AppGate(
                         ControllerManager.updateScreenContext(previousContext)
                     }
                 }
+            }
+            LaunchScreen(
+                profile = switchingProfile
+                    ?: pendingProfileSwitch?.profile
+                    ?: profileState.activeProfile
+                    ?: profileState.profiles.firstOrNull(),
+                backdropVisible = gateScreen != AppGateScreen.Loading.name,
+                backdropColor = hoveredProfileColor,
+                showProfiles = launchScreenShowsProfiles,
+                // Fork: the switch runs through ProfileSwitchController (requestProfileSwitch), not
+                // upstream's preload-then-complete step, so there is nothing to finish here.
+                onLoadingShown = {},
+                modifier = Modifier.fillMaxSize(),
+            ) {
                 val onBack: (() -> Unit)? = if (!autoSkipProfileSelection) {
                     {
                         skipProfileSelectionEnterAnimation = false
@@ -653,7 +660,6 @@ internal fun AppGate(
                             (autoSkipProfileSelection || profile.profileIndex != ProfileRepository.state.value.activeProfile?.profileIndex)
                         ) {
                             profileSelectionLoading = true
-                            profileSelectionTransitionActive = true
                             skipProfileSelectionEnterAnimation = false
                             requestProfileSwitch(
                                 profile = profile,
@@ -677,17 +683,9 @@ internal fun AppGate(
                     interactionEnabled = !profileSelectionLoading,
                     onBack = onBack,
                     activeProfileIndex = if (autoSkipProfileSelection) null else profileState.activeProfile?.profileIndex,
-                    contentVisible = !profileSelectionTransitionActive,
+                    onHoverColorChange = { hoveredProfileColor = it },
                     modifier = Modifier.fillMaxSize(),
                 )
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = profileSelectionTransitionActive,
-                    enter = fadeIn(tween(180)),
-                    exit = fadeOut(tween(180)),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    AppLoadingContent(modifier = Modifier.fillMaxSize())
-                }
             }
         }
 

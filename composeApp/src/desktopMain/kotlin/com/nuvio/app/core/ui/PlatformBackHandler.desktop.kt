@@ -3,7 +3,9 @@ package com.nuvio.app.core.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
@@ -38,6 +40,21 @@ actual fun PlatformBackHandler(
             NativeFocusBackStack.unregister(registration)
             EscapeKeyBridge.release()
         }
+    }
+
+    // Upstream: the same handler is also pushed onto DesktopEscapeShortcut, whose app-level AWT dispatcher
+    // (DesktopKeyboardShortcutHost) otherwise sends Escape straight to the app-level "navigate back".
+    // Whichever dispatcher sees Escape first consumes it, so a press is handled once. The most recently
+    // enabled handler wins there (dialogs, sheets, settings sub-pages). A stable lambda is pushed so
+    // recompositions do not leave stale handlers from disposed compositions in the stack.
+    val currentOnBack by rememberUpdatedState(onBack)
+    val escapeHandler = remember { { currentOnBack() } }
+    DisposableEffect(enabled, escapeHandler) {
+        if (!enabled) {
+            return@DisposableEffect onDispose {}
+        }
+        DesktopEscapeShortcut.push(escapeHandler)
+        onDispose { DesktopEscapeShortcut.pop(escapeHandler) }
     }
 }
 
