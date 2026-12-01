@@ -1334,6 +1334,11 @@ kotlin {
                 implementation("androidx.media3:media3-effect:1.8.0")
                 implementation("androidx.annotation:annotation-experimental:1.3.1")
                 implementation(libs.mpv.android.lib)
+                // Desktop ships no media3 (it plays through mpv) and the Android target is not built,
+                // so the upstream media3 fork AARs were deleted (2026-12-01) along with the excludes
+                // that made room for them; this fileTree now only picks up lib-nuvio-engine-android.
+                // An upstream sync that changes composeApp/libs/lib-*.aar media3 files lands here as a
+                // modify/delete conflict: keep them deleted (UPSTREAM_MERGE_PLAYBOOK, AAR phase).
                 implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("lib-*.aar"))))
                 if (androidDistribution == "full") {
                     implementation(files("libs/quickjs-kt-android-1.0.5-nuvio.aar"))
@@ -1943,16 +1948,6 @@ tasks.withType<KotlinNativeSimulatorTest>().configureEach {
 configurations.matching { it.name == "iosMainImplementation" }.configureEach {
     project.dependencies.add(name, libs.ktor.client.darwin)
     project.dependencies.add(name, libs.androidx.sqlite.framework)
-}
-
-configurations.all {
-    exclude(group = "androidx.media3", module = "media3-exoplayer")
-    exclude(group = "androidx.media3", module = "media3-exoplayer-hls")
-    exclude(group = "androidx.media3", module = "media3-ui")
-    exclude(group = "androidx.media3", module = "media3-common")
-    exclude(group = "androidx.media3", module = "media3-datasource")
-    exclude(group = "androidx.media3", module = "media3-datasource-okhttp")
-    exclude(group = "androidx.media3", module = "media3-extractor")
 }
 
 // JVM tests run in their own process: daemon heap settings do not size this worker.
