@@ -9,6 +9,11 @@ import java.awt.Window
 import java.beans.PropertyChangeListener
 
 internal actual object AppForegroundMonitor {
+    // Window focus, not an OS resume: every alt-tab fires it. SyncCadencePolicy counts it as a foreground only
+    // after 5 min away (screen lock/sleep also takes focus away, so a wake or unlock past that counts too).
+    // The JVM offers no trustworthy sleep/wake signal of its own, so none is invented here.
+    actual val foregroundSignal: ForegroundSignal = ForegroundSignal.WindowFocus
+
     actual fun events(): Flow<AppVisibility> = callbackFlow {
         val focusManager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
         val listener = PropertyChangeListener { event ->
