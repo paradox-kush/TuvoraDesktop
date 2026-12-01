@@ -2296,7 +2296,7 @@
     <string name="settings_licenses_attributions_haze_body">Usato per gli effetti di sfocatura dello sfondo. Creato da Chris Banes.</string>
     <string name="settings_licenses_attributions_haze_license">Distribuito con licenza Apache 2.0.</string>
     <string name="settings_licenses_attributions_simkl_title">Simkl</string>
-    <string name="settings_licenses_attributions_simkl_body">Nuvio si collega a Simkl per l'autenticazione dell'account, le watchlist, la cronologia di visione, i progressi di riproduzione e lo scrobbling. Simkl fornisce dati di tracciamento per film, serie TV e anime. Nuvio non è affiliato a Simkl né approvato da Simkl.</string>
+    <string name="settings_licenses_attributions_simkl_body">Tuvora si collega a Simkl per l'autenticazione dell'account, le watchlist, la cronologia di visione, i progressi di riproduzione e lo scrobbling. Simkl fornisce dati di tracciamento per film, serie TV e anime. Tuvora non è affiliato a Simkl né approvato da Simkl.</string>
     <string name="compose_tracking_list_picker_loading">Caricamento delle liste…</string>
     <string name="compose_tracking_list_picker_subtitle">Scegli dove salvare questo titolo</string>
     <string name="action_support_nuvio">Sostieni Tuvora</string>

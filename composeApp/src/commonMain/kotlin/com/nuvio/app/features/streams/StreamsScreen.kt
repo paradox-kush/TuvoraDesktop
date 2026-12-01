@@ -1577,47 +1577,51 @@ private fun EmptyStateBlock(
     val title: String
     val message: String
 
-    when (reason) {
-        // Store builds hide the addon system, so point at IPTV setup — unless a playlist is already
-        // there and simply has no match for this title (M3U playlists have no TMDB match lane) (UX38).
-        StreamsEmptyStateReason.NoAddonsInstalled -> when (noAddonsCard) {
-            HomeNoAddonsCard.NoActiveAddons -> {
-                title = stringResource(Res.string.compose_search_empty_no_active_addons_title)
-                message = stringResource(Res.string.streams_empty_no_addons_message)
-            }
-            HomeNoAddonsCard.AddIptvPlaylist -> {
-                title = stringResource(Res.string.home_empty_iptv_hint_title)
-                message = stringResource(Res.string.home_empty_iptv_hint_message)
-            }
-            HomeNoAddonsCard.None -> {
-                title = stringResource(Res.string.compose_player_no_streams_found)
-                message = stringResource(Res.string.streams_empty_no_playlist_match_message)
-            }
+    val copyKey = StreamsEmptyCopyPolicy.copy(
+        reason = reason,
+        addonStreamSourcesEnabled = AppFeaturePolicy.addonStreamSourcesEnabled,
+        noAddonsCard = noAddonsCard,
+    )
+    when (copyKey) {
+        StreamsEmptyCopy.NoActiveAddons -> {
+            title = stringResource(Res.string.compose_search_empty_no_active_addons_title)
+            message = stringResource(Res.string.streams_empty_no_addons_message)
         }
-
-        StreamsEmptyStateReason.SourcesStillLoading -> {
+        StreamsEmptyCopy.AddIptvPlaylist -> {
+            title = stringResource(Res.string.home_empty_iptv_hint_title)
+            message = stringResource(Res.string.home_empty_iptv_hint_message)
+        }
+        StreamsEmptyCopy.NoPlaylistMatch -> {
+            title = stringResource(Res.string.compose_player_no_streams_found)
+            message = stringResource(Res.string.streams_empty_no_playlist_match_message)
+        }
+        StreamsEmptyCopy.SourcesLoading -> {
             title = stringResource(Res.string.streams_empty_iptv_loading_title)
             message = stringResource(Res.string.streams_empty_iptv_loading_message)
         }
-
-        StreamsEmptyStateReason.NoCompatibleAddons -> {
+        StreamsEmptyCopy.PlaybackUnavailableAddons -> {
             title = stringResource(Res.string.playback_unavailable)
             message = stringResource(Res.string.playback_unavailable_message)
         }
-
-        StreamsEmptyStateReason.StreamFetchFailed -> {
+        StreamsEmptyCopy.PlaybackUnavailableStoreBuild -> {
+            title = stringResource(Res.string.playback_unavailable)
+            message = stringResource(Res.string.streams_empty_store_build_message)
+        }
+        StreamsEmptyCopy.LoadFailed -> {
             title = stringResource(Res.string.streams_empty_load_failed_title)
             message = stringResource(Res.string.streams_empty_load_failed_message)
         }
-
-        StreamsEmptyStateReason.ProviderSourceUnavailable -> {
+        StreamsEmptyCopy.ProviderSourceUnavailable -> {
             title = stringResource(Res.string.playback_unavailable)
             message = stringResource(Res.string.provider_source_resolve_failed)
         }
-
-        StreamsEmptyStateReason.NoStreamsFound, null -> {
+        StreamsEmptyCopy.NoStreamsFromAddons -> {
             title = stringResource(Res.string.compose_player_no_streams_found)
             message = stringResource(Res.string.streams_empty_no_streams_message)
+        }
+        StreamsEmptyCopy.NoStreamsStoreBuild -> {
+            title = stringResource(Res.string.compose_player_no_streams_found)
+            message = stringResource(Res.string.streams_empty_store_no_match_message)
         }
     }
 

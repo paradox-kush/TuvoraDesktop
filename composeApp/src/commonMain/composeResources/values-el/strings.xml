@@ -2211,7 +2211,7 @@
     <string name="settings_licenses_attributions_trakt_body">Το Tuvora συνδέεται με το Trakt για ταυτοποίηση λογαριασμού, ιστορικό παρακολούθησης, συγχρονισμό προόδου, δεδομένα βιβλιοθήκης, βαθμολογίες, λίστες και σχόλια. Το Tuvora δεν σχετίζεται με το Trakt ούτε έχει την υποστήριξή του.</string>
     <string name="settings_licenses_attributions_trakt_title">Trakt</string>
     <string name="settings_licenses_attributions_simkl_title">Simkl</string>
-    <string name="settings_licenses_attributions_simkl_body">Το Nuvio συνδέεται με το Simkl για ταυτοποίηση λογαριασμού, λίστες παρακολούθησης, ιστορικό παρακολούθησης, πρόοδο αναπαραγωγής και αυτόματη καταγραφή. Τα δεδομένα παρακολούθησης ταινιών, σειρών και anime παρέχονται από το Simkl. Το Nuvio δεν σχετίζεται με το Simkl ούτε έχει την υποστήριξή του.</string>
+    <string name="settings_licenses_attributions_simkl_body">Το Tuvora συνδέεται με το Simkl για ταυτοποίηση λογαριασμού, λίστες παρακολούθησης, ιστορικό παρακολούθησης, πρόοδο αναπαραγωγής και αυτόματη καταγραφή. Τα δεδομένα παρακολούθησης ταινιών, σειρών και anime παρέχονται από το Simkl. Το Tuvora δεν σχετίζεται με το Simkl ούτε έχει την υποστήριξή του.</string>
     <string name="settings_meta_background_mode">Λειτουργία φόντου</string>
     <string name="settings_meta_background_mode_cinematic">Κινηματογραφικό</string>
     <string name="settings_meta_background_mode_cinematic_description">Εμφάνιση ενός απαλού θολωμένου φόντου πίσω από τη σελίδα.</string>

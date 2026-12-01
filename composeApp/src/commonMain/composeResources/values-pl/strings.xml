@@ -2123,7 +2123,7 @@
     <string name="settings_licenses_attributions_haze_body">Używane do efektów rozmycia tła. Stworzone przez Chrisa Banesa.</string>
     <string name="settings_licenses_attributions_haze_license">Na licencji Apache License, wersja 2.0.</string>
     <string name="settings_licenses_attributions_simkl_title">Simkl</string>
-    <string name="settings_licenses_attributions_simkl_body">Nuvio łączy się z Simkl w celu uwierzytelniania konta, list do obejrzenia, historii, postępu odtwarzania i scrobblingu. Dane o filmach, serialach i anime dostarczane są przez Simkl. Nuvio nie jest powiązane z Simkl ani przez Simkl wspierane.</string>
+    <string name="settings_licenses_attributions_simkl_body">Tuvora łączy się z Simkl w celu uwierzytelniania konta, list do obejrzenia, historii, postępu odtwarzania i scrobblingu. Dane o filmach, serialach i anime dostarczane są przez Simkl. Tuvora nie jest powiązane z Simkl ani przez Simkl wspierane.</string>
     <string name="compose_tracking_list_picker_loading">Ładowanie list…</string>
     <string name="compose_tracking_list_picker_subtitle">Wybierz, gdzie zapisać ten tytuł</string>
     <string name="settings_appearance_app_icon">Ikona aplikacji</string>

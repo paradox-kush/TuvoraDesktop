@@ -504,7 +504,7 @@
     <string name="settings_licenses_attributions_trakt_title">Trakt</string>
     <string name="settings_licenses_attributions_trakt_body">Tuvora; hesap doğrulama, izleme geçmişi, ilerleme eşitleme, kitaplık verileri, puanlar, listeler ve yorumlar için Trakt'a bağlanır. Tuvora'nun Trakt ile hiçbir bağı yoktur ve Trakt tarafından onaylanmamıştır.</string>
     <string name="settings_licenses_attributions_simkl_title">Simkl</string>
-    <string name="settings_licenses_attributions_simkl_body">Nuvio; hesap kimlik doğrulaması, izleme listeleri, izleme geçmişi, oynatma ilerlemesi ve scrobbling için Simkl'ye bağlanır. Film, TV ve anime takip verileri Simkl tarafından sağlanır. Nuvio'nun Simkl ile herhangi bir bağı veya Simkl onayı yoktur.</string>
+    <string name="settings_licenses_attributions_simkl_body">Tuvora; hesap kimlik doğrulaması, izleme listeleri, izleme geçmişi, oynatma ilerlemesi ve scrobbling için Simkl'ye bağlanır. Film, TV ve anime takip verileri Simkl tarafından sağlanır. Tuvora'nun Simkl ile herhangi bir bağı veya Simkl onayı yoktur.</string>
     <string name="settings_licenses_attributions_premiumize_title">Premiumize</string>
     <string name="settings_licenses_attributions_premiumize_body">Tuvora; hesap doğrulama, bulut kitaplığı erişimi, önbellek kontrolleri ve bulut oynatma özellikleri için Premiumize'a bağlanır. Tuvora'nun Premiumize ile hiçbir bağı yoktur ve Premiumize tarafından onaylanmamıştır.</string>
     <string name="settings_licenses_attributions_torbox_title">TorBox</string>

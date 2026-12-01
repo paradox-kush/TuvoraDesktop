@@ -2014,7 +2014,7 @@
     <string name="sentry_turn_off">Vypnout</string>
     <string name="sentry_turn_on">Zapnout</string>
     <string name="settings_licenses_attributions_simkl_title">Simkl</string>
-    <string name="settings_licenses_attributions_simkl_body">Nuvio se připojuje k Simkl kvůli ověření účtu, seznamům ke zhlédnutí, historii sledování, průběhu přehrávání a scrobblingu. Data o sledování filmů, seriálů a anime poskytuje Simkl. Nuvio není se Simkl spojeno ani jím podporováno.</string>
+    <string name="settings_licenses_attributions_simkl_body">Tuvora se připojuje k Simkl kvůli ověření účtu, seznamům ke zhlédnutí, historii sledování, průběhu přehrávání a scrobblingu. Data o sledování filmů, seriálů a anime poskytuje Simkl. Tuvora není se Simkl spojeno ani jím podporováno.</string>
     <string name="compose_tracking_list_picker_loading">Načítání seznamů…</string>
     <string name="compose_tracking_list_picker_subtitle">Vyberte, kam tento titul uložit</string>
     <string name="action_support_nuvio">Podpořit Tuvora</string>
