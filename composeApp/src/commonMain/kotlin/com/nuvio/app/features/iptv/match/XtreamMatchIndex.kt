@@ -12,8 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import com.nuvio.app.core.db.DbGate
 import kotlinx.coroutines.yield
 
 private inline fun <R> SQLiteStatement.use(block: (SQLiteStatement) -> R): R =
@@ -132,7 +131,7 @@ private fun IntArray.ascIndexOf(v: Int): Int {
  */
 internal object XtreamMatchIndex {
 
-    private val mutex = Mutex()
+    internal val gate = DbGate("xtream_match")
     private var conn: SQLiteConnection? = null
 
     private val _buildProgress = MutableStateFlow<Map<String, IndexBuildProgress>>(emptyMap())
@@ -254,7 +253,7 @@ internal object XtreamMatchIndex {
      * its own `MatchDbDriver.openForTests`. Without it the FIRST test's connection (and every row a
      * background build wrote into it) is reused by every later test in the JVM (B230).
      */
-    internal suspend fun resetForTests() = mutex.withLock {
+    internal suspend fun resetForTests() = gate.withLock {
         runCatching { conn?.close() }
         conn = null
         _buildProgress.value = emptyMap()
@@ -265,7 +264,7 @@ internal object XtreamMatchIndex {
      * removed. The Supabase copy of the mappings survives for other devices / a re-add.
      */
     suspend fun purge(provider: String) {
-        mutex.withLock {
+        gate.withLock {
             val c = connection()
             c.execSQL("BEGIN IMMEDIATE")
             try {
@@ -281,7 +280,7 @@ internal object XtreamMatchIndex {
         }
     }
 
-    suspend fun builtAt(provider: String, kind: MatchKind): Long? = mutex.withLock {
+    suspend fun builtAt(provider: String, kind: MatchKind): Long? = gate.withLock {
         connection().prepare("SELECT built_at FROM idx_meta WHERE provider = ? AND kind = ?").use { st ->
             st.bindText(1, provider); st.bindText(2, kind.slug)
             if (st.step()) st.getLong(0) else null
@@ -294,14 +293,14 @@ internal object XtreamMatchIndex {
      * how the reference client shows "Movies: 60000" (from data it already has).
      */
     /** True when any row exists for provider+kind, built or partial (see [SyncSession.keepPartial]). */
-    suspend fun hasItems(provider: String, kind: MatchKind): Boolean = mutex.withLock {
+    suspend fun hasItems(provider: String, kind: MatchKind): Boolean = gate.withLock {
         connection().prepare("SELECT 1 FROM items WHERE provider = ? AND kind = ? LIMIT 1").use { st ->
             st.bindText(1, provider); st.bindText(2, kind.slug)
             st.step()
         }
     }
 
-    suspend fun indexedCount(provider: String, kind: MatchKind): Int? = mutex.withLock {
+    suspend fun indexedCount(provider: String, kind: MatchKind): Int? = gate.withLock {
         connection().prepare("SELECT item_count FROM idx_meta WHERE provider = ? AND kind = ?").use { st ->
             st.bindText(1, provider); st.bindText(2, kind.slug)
             if (st.step()) st.getLong(0).toInt() else null
@@ -311,7 +310,7 @@ internal object XtreamMatchIndex {
     // --- browse catalog (P7, items 4-5): the hub reads Xtream sections from here --------------
 
     /** Replaces one provider+kind's category list (fetched alongside the catalog build). */
-    suspend fun replaceCategories(provider: String, kind: MatchKind, categories: List<Pair<String, String>>) = mutex.withLock {
+    suspend fun replaceCategories(provider: String, kind: MatchKind, categories: List<Pair<String, String>>) = gate.withLock {
         val c = connection()
         c.execSQL("BEGIN IMMEDIATE")
         try {
@@ -333,7 +332,7 @@ internal object XtreamMatchIndex {
     }
 
     /** The stored category list in panel order. Empty when the catalog was never built. */
-    suspend fun categoriesFor(provider: String, kind: MatchKind): List<Pair<String, String>> = mutex.withLock {
+    suspend fun categoriesFor(provider: String, kind: MatchKind): List<Pair<String, String>> = gate.withLock {
         connection().prepare("SELECT id, name FROM cats WHERE provider = ? AND kind = ? ORDER BY sort").use { st ->
             st.bindText(1, provider); st.bindText(2, kind.slug)
             val out = ArrayList<Pair<String, String>>()
@@ -347,7 +346,7 @@ internal object XtreamMatchIndex {
      * THE item-5 read: the hub asks for [limit] rows from [offset] instead of materializing a
      * whole category — the covering items_cat index makes it a range scan.
      */
-    suspend fun itemsFor(provider: String, kind: MatchKind, categoryId: String?, offset: Int, limit: Int): List<IndexedItem> = mutex.withLock {
+    suspend fun itemsFor(provider: String, kind: MatchKind, categoryId: String?, offset: Int, limit: Int): List<IndexedItem> = gate.withLock {
         val sql = if (categoryId == null)
             "SELECT sid, name, year, tmdb, ext, poster, category_id, epg_id, tv_archive FROM items WHERE provider = ? AND kind = ? ORDER BY pos, sid LIMIT ? OFFSET ?"
         else
@@ -362,7 +361,7 @@ internal object XtreamMatchIndex {
     }
 
     /** A single item row by sid — the registry's cold-start fallback (item 5). */
-    suspend fun itemRow(provider: String, kind: MatchKind, sid: Int): IndexedItem? = mutex.withLock {
+    suspend fun itemRow(provider: String, kind: MatchKind, sid: Int): IndexedItem? = gate.withLock {
         connection().prepare("SELECT sid, name, year, tmdb, ext, poster, category_id, epg_id, tv_archive FROM items WHERE provider = ? AND kind = ? AND sid = ?").use { st ->
             st.bindText(1, provider); st.bindText(2, kind.slug); st.bindLong(3, sid.toLong())
             readItems(st).firstOrNull()
@@ -396,7 +395,7 @@ internal object XtreamMatchIndex {
      * Duplicates (metadata-identical rows share an identity) resolve to the saved sid if it is one of
      * them, else deterministically to the lowest — indistinguishable streams, so any is the channel.
      */
-    suspend fun resolveLiveSid(provider: String, savedSid: Int): Int? = mutex.withLock {
+    suspend fun resolveLiveSid(provider: String, savedSid: Int): Int? = gate.withLock {
         val c = connection()
         val entity = c.prepare("SELECT entity_id FROM live_sid_history WHERE provider = ? AND sid = ?").use { st ->
             st.bindText(1, provider); st.bindLong(2, savedSid.toLong())
@@ -422,7 +421,7 @@ internal object XtreamMatchIndex {
      * The live lineup as (sid, name, epg_channel_id, entity_id) — what the guide matcher maps onto
      * the playlist's own XMLTV channel list (B10). One indexed scan, run on the ingest scope.
      */
-    suspend fun liveLineup(provider: String): List<LiveLineupRow> = mutex.withLock {
+    suspend fun liveLineup(provider: String): List<LiveLineupRow> = gate.withLock {
         connection().prepare(
             "SELECT sid, name, epg_id, entity_id FROM items WHERE provider = ? AND kind = ?"
         ).use { st ->
@@ -441,7 +440,7 @@ internal object XtreamMatchIndex {
     }
 
     /** One live channel's canon-v1 entity id (the key a manual guide pick is stored under, F14). */
-    suspend fun liveEntityIdFor(provider: String, sid: Int): String? = mutex.withLock {
+    suspend fun liveEntityIdFor(provider: String, sid: Int): String? = gate.withLock {
         connection().prepare(
             "SELECT entity_id FROM items WHERE provider = ? AND kind = ? AND sid = ?"
         ).use { st ->
@@ -450,7 +449,7 @@ internal object XtreamMatchIndex {
         }
     }
 
-    suspend fun liveEpgIds(provider: String): List<String> = mutex.withLock {
+    suspend fun liveEpgIds(provider: String): List<String> = gate.withLock {
         connection().prepare(
             "SELECT DISTINCT epg_id FROM items WHERE provider = ? AND kind = ? " +
                 "AND epg_id IS NOT NULL AND epg_id <> ''"
@@ -466,7 +465,7 @@ internal object XtreamMatchIndex {
      * One live channel's `epg_channel_id`, or null when the panel left it blank. The guide resolves
      * by stream id but the stored guide is keyed by channel id, so this is the join between them.
      */
-    suspend fun liveEpgIdFor(provider: String, sid: Int): String? = mutex.withLock {
+    suspend fun liveEpgIdFor(provider: String, sid: Int): String? = gate.withLock {
         connection().prepare(
             "SELECT epg_id FROM items WHERE provider = ? AND kind = ? AND sid = ?"
         ).use { st ->
@@ -477,7 +476,7 @@ internal object XtreamMatchIndex {
 
     suspend fun rebuild(provider: String, kind: MatchKind, itemsIn: List<IndexedItem>) {
         val items = itemsIn.mapIndexed { i, raw -> if (raw.pos == i) raw else raw.copy(pos = i) }
-        mutex.withLock {
+        gate.withLock {
             val c = connection()
             c.execSQL("BEGIN IMMEDIATE")
             try {
@@ -513,7 +512,7 @@ internal object XtreamMatchIndex {
         var sids = IntArray(4_096)
         var fps = IntArray(4_096)
         var count = 0
-        mutex.withLock {
+        gate.withLock {
             connection().prepare(
                 "SELECT sid, name, year, tmdb, ext, poster, category_id, epg_id, tv_archive, pos FROM items WHERE provider = ? AND kind = ? ORDER BY sid"
             ).use { st ->
@@ -554,7 +553,7 @@ internal object XtreamMatchIndex {
 
         // Deletes first: renamed rows' old name-keys and vanished rows. Then the (small) upsert
         // set rides the same chunked insert path as a full rebuild.
-        mutex.withLock {
+        gate.withLock {
             val c = connection()
             c.execSQL("BEGIN IMMEDIATE")
             try {
@@ -606,7 +605,7 @@ internal object XtreamMatchIndex {
         var sids = IntArray(4_096)
         var fps = IntArray(4_096)
         var count = 0
-        mutex.withLock {
+        gate.withLock {
             connection().prepare(
                 "SELECT sid, name, year, tmdb, ext, poster, category_id, epg_id, tv_archive, pos FROM items WHERE provider = ? AND kind = ? ORDER BY sid"
             ).use { st ->
@@ -634,7 +633,7 @@ internal object XtreamMatchIndex {
             // First build (or a crashed one): clear any leftovers so the stream is a clean rebuild.
             // Deleting idx_meta here also keeps the caller's "empty list on a first build is OK"
             // check working — builtAt reads null until finish() writes it.
-            mutex.withLock {
+            gate.withLock {
                 val c = connection()
                 c.execSQL("BEGIN IMMEDIATE")
                 try {
@@ -697,7 +696,7 @@ internal object XtreamMatchIndex {
             // Renamed rows' old name-keys must go before their new keys land (same order sync()
             // guarantees via its up-front delete).
             if (pendingChanged.isNotEmpty()) {
-                mutex.withLock {
+                gate.withLock {
                     val c = connection()
                     c.execSQL("BEGIN IMMEDIATE")
                     try {
@@ -739,7 +738,7 @@ internal object XtreamMatchIndex {
             val gone = ArrayList<Int>()
             for (i in existingSids.indices) if (!seen[i]) gone += existingSids[i]
             if (gone.isNotEmpty()) {
-                mutex.withLock {
+                gate.withLock {
                     val c = connection()
                     c.execSQL("BEGIN IMMEDIATE")
                     try {
@@ -778,7 +777,7 @@ internal object XtreamMatchIndex {
      *
      * Both halves are StreamVault's shape: the batch is [MemoryTierPolicy.indexBatchSize] (and
      * [AppMemory.effectiveTier] shrinks it again under pressure), and the loop suspends between
-     * batches so a reader waiting on [mutex] gets in. Desktop has the headroom to not care, but
+     * batches so a reader waiting on [gate] gets in. Desktop has the headroom to not care, but
      * this is the shared twin of the mobile file and the rule is the same.
      */
     private suspend fun insertItems(provider: String, kind: MatchKind, items: List<IndexedItem>) {
@@ -787,11 +786,11 @@ internal object XtreamMatchIndex {
             yield()
             // Normalised OUTSIDE the lock and the transaction. TitleNormalizer.keysOf is the
             // CPU-heavy half of indexing (4-8 Unicode NFD folds and dozens of regex passes per
-            // item); running it inside `mutex.withLock` made every reader — i.e. the UI — queue
+            // item); running it inside `gate.withLock` made every reader — i.e. the UI — queue
             // behind it. Sorted by (k, sid) because `keys` is WITHOUT ROWID, so its primary key IS
             // the storage B-tree and catalog-order inserts land at random leaves. See sortedKeyRows.
             val keyRows = sortedKeyRows(chunk)
-            mutex.withLock {
+            gate.withLock {
                 val c = connection()
                 c.execSQL("BEGIN IMMEDIATE")
                 try {
@@ -875,7 +874,7 @@ internal object XtreamMatchIndex {
      * sync write coalesces incoming nulls over it.
      */
     suspend fun updatePoster(provider: String, kind: MatchKind, sid: Int, poster: String) {
-        mutex.withLock {
+        gate.withLock {
             connection().prepare("UPDATE items SET poster = ? WHERE provider = ? AND kind = ? AND sid = ?").use { st ->
                 st.bindText(1, poster); st.bindText(2, provider); st.bindText(3, kind.slug); st.bindLong(4, sid.toLong())
                 st.step()
@@ -884,7 +883,7 @@ internal object XtreamMatchIndex {
     }
 
     private suspend fun writeMeta(provider: String, kind: MatchKind, itemCount: Int, addedCount: Int) {
-        mutex.withLock {
+        gate.withLock {
             val c = connection()
             val previousLastAdded = c.prepare("SELECT last_added_at FROM idx_meta WHERE provider = ? AND kind = ?").use { st ->
                 st.bindText(1, provider); st.bindText(2, kind.slug)
@@ -904,7 +903,7 @@ internal object XtreamMatchIndex {
      * mappings ("not on this provider") are only honored when they postdate this — a panel that
      * added titles invalidates every older miss, locally AND ones synced from other devices.
      */
-    suspend fun lastAddedAt(provider: String, kind: MatchKind): Long = mutex.withLock {
+    suspend fun lastAddedAt(provider: String, kind: MatchKind): Long = gate.withLock {
         connection().prepare("SELECT last_added_at FROM idx_meta WHERE provider = ? AND kind = ?").use { st ->
             st.bindText(1, provider); st.bindText(2, kind.slug)
             if (st.step()) st.getLong(0) else 0L
@@ -912,7 +911,7 @@ internal object XtreamMatchIndex {
     }
 
     /** Manual re-match reset: distrust every negative verdict recorded before now. */
-    suspend fun distrustNegativeMappings(provider: String) = mutex.withLock {
+    suspend fun distrustNegativeMappings(provider: String) = gate.withLock {
         connection().prepare("UPDATE idx_meta SET last_added_at = ? WHERE provider = ?").use { st ->
             st.bindLong(1, now()); st.bindText(2, provider)
             st.step()
@@ -920,7 +919,7 @@ internal object XtreamMatchIndex {
     }
 
     /** Substring name search over the indexed catalog — backs the IPTV rows in Search. */
-    suspend fun searchByName(provider: String, kind: MatchKind, query: String, limit: Int): List<IndexedItem> = mutex.withLock {
+    suspend fun searchByName(provider: String, kind: MatchKind, query: String, limit: Int): List<IndexedItem> = gate.withLock {
         connection().prepare(
             "SELECT sid, name, year, tmdb, ext, poster, category_id, epg_id, tv_archive FROM items WHERE provider = ? AND kind = ? AND name LIKE '%' || ? || '%' LIMIT ?"
         ).use { st ->
@@ -930,7 +929,7 @@ internal object XtreamMatchIndex {
     }
 
     /** All items indexed under a normalized key. */
-    suspend fun probe(provider: String, kind: MatchKind, key: String): List<IndexedItem> = mutex.withLock {
+    suspend fun probe(provider: String, kind: MatchKind, key: String): List<IndexedItem> = gate.withLock {
         connection().prepare(
             "SELECT i.sid, i.name, i.year, i.tmdb, i.ext, i.poster, i.category_id, i.epg_id, i.tv_archive FROM keys x JOIN items i ON i.provider = x.provider AND i.kind = x.kind AND i.sid = x.sid WHERE x.provider = ? AND x.kind = ? AND x.k = ?"
         ).use { st ->
@@ -940,14 +939,14 @@ internal object XtreamMatchIndex {
     }
 
     /** Tier-1: items whose bulk-list tmdb id already matches. */
-    suspend fun byTmdb(provider: String, kind: MatchKind, tmdb: Int): List<IndexedItem> = mutex.withLock {
+    suspend fun byTmdb(provider: String, kind: MatchKind, tmdb: Int): List<IndexedItem> = gate.withLock {
         connection().prepare("SELECT sid, name, year, tmdb, ext, poster, category_id, epg_id, tv_archive FROM items WHERE provider = ? AND kind = ? AND tmdb = ?").use { st ->
             st.bindText(1, provider); st.bindText(2, kind.slug); st.bindLong(3, tmdb.toLong())
             readItems(st)
         }
     }
 
-    suspend fun item(provider: String, kind: MatchKind, sid: Int): IndexedItem? = mutex.withLock {
+    suspend fun item(provider: String, kind: MatchKind, sid: Int): IndexedItem? = gate.withLock {
         connection().prepare("SELECT sid, name, year, tmdb, ext, poster, category_id, epg_id, tv_archive FROM items WHERE provider = ? AND kind = ? AND sid = ?").use { st ->
             st.bindText(1, provider); st.bindText(2, kind.slug); st.bindLong(3, sid.toLong())
             readItems(st).firstOrNull()
@@ -976,7 +975,7 @@ internal object XtreamMatchIndex {
 
     // --- verified-mapping cache (local mirror of the Supabase iptv_tmdb_map rows) ---
 
-    suspend fun cachedMapping(provider: String, kind: MatchKind, tmdb: Int): CachedMapping? = mutex.withLock {
+    suspend fun cachedMapping(provider: String, kind: MatchKind, tmdb: Int): CachedMapping? = gate.withLock {
         connection().prepare("SELECT sid, matched_name, updated_at FROM tmdb_map WHERE provider = ? AND kind = ? AND tmdb = ?").use { st ->
             st.bindText(1, provider); st.bindText(2, kind.slug); st.bindLong(3, tmdb.toLong())
             if (st.step()) CachedMapping(
@@ -988,7 +987,7 @@ internal object XtreamMatchIndex {
     }
 
     suspend fun putMapping(provider: String, kind: MatchKind, tmdb: Int, sid: Int?, matchedName: String?, synced: Boolean = false, updatedAtMs: Long = now()) {
-        mutex.withLock {
+        gate.withLock {
             connection().prepare("INSERT OR REPLACE INTO tmdb_map(provider, kind, tmdb, sid, matched_name, updated_at, synced) VALUES(?,?,?,?,?,?,?)").use { st ->
                 st.bindText(1, provider); st.bindText(2, kind.slug); st.bindLong(3, tmdb.toLong())
                 if (sid != null) st.bindLong(4, sid.toLong()) else st.bindNull(4)
@@ -1001,7 +1000,7 @@ internal object XtreamMatchIndex {
     }
 
     /** B78: this account's delta-pull cursor for [provider] (null = never pulled / wiped / purged). */
-    suspend fun readPullCursor(owner: String, provider: String): MatchMapCursor? = mutex.withLock {
+    suspend fun readPullCursor(owner: String, provider: String): MatchMapCursor? = gate.withLock {
         connection().prepare("SELECT mark, pulled_at, full_at FROM tmdb_map_cursor WHERE owner = ? AND provider = ?").use { st ->
             st.bindText(1, owner); st.bindText(2, provider)
             if (st.step()) MatchMapCursor(markMs = st.getLong(0), lastPullAtMs = st.getLong(1), lastFullPullAtMs = st.getLong(2)) else null
@@ -1014,7 +1013,7 @@ internal object XtreamMatchIndex {
      * Two plain statements per row rather than an UPSERT: this is the shared twin of the mobile
      * file, where Android minSdk 24 framework SQLite predates UPSERT.
      */
-    suspend fun applyPulledPage(owner: String, provider: String, rows: List<RemoteMapping>, cursor: MatchMapCursor): Int = mutex.withLock {
+    suspend fun applyPulledPage(owner: String, provider: String, rows: List<RemoteMapping>, cursor: MatchMapCursor): Int = gate.withLock {
         val c = connection()
         var applied = 0
         c.execSQL("BEGIN IMMEDIATE")
@@ -1051,7 +1050,7 @@ internal object XtreamMatchIndex {
     }
 
     /** Rows not yet pushed to Supabase: (kind, tmdb, sid, matchedName, updatedAtMs). */
-    suspend fun unsyncedMappings(provider: String): List<UnsyncedMapping> = mutex.withLock {
+    suspend fun unsyncedMappings(provider: String): List<UnsyncedMapping> = gate.withLock {
         connection().prepare("SELECT kind, tmdb, sid, matched_name, updated_at FROM tmdb_map WHERE provider = ? AND synced = 0").use { st ->
             st.bindText(1, provider)
             val out = ArrayList<UnsyncedMapping>()
@@ -1071,7 +1070,7 @@ internal object XtreamMatchIndex {
     }
 
     suspend fun markSynced(provider: String, kind: String, tmdb: Int) {
-        mutex.withLock {
+        gate.withLock {
             connection().prepare("UPDATE tmdb_map SET synced = 1 WHERE provider = ? AND kind = ? AND tmdb = ?").use { st ->
                 st.bindText(1, provider); st.bindText(2, kind); st.bindLong(3, tmdb.toLong())
                 st.step()
