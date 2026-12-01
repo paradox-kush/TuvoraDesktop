@@ -38,7 +38,6 @@ import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.core.sync.ProfileSettingsSync
-import com.nuvio.app.core.sync.SyncManager
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.NativeProfileSwitcherController
 import com.nuvio.app.core.ui.NativeTabBridge
@@ -197,7 +196,6 @@ internal fun AppGate(
     var skipProfileSelectionEnterAnimation by remember { mutableStateOf(false) }
     var mainContentStarted by rememberSaveable { mutableStateOf(false) }
     var hoveredProfileColor by remember { mutableStateOf<Color?>(null) }
-    var switchingProfile by remember { mutableStateOf<NuvioProfile?>(null) }
     var renderedContentReady by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val externalMainContentReady = if (!renderMainContent && appGateController != null) {
@@ -215,24 +213,6 @@ internal fun AppGate(
     LaunchedEffect(gateScreen, onAppReady) {
         if (gateScreen != AppGateScreen.Main.name) {
             reportAppReady(false)
-        }
-    }
-
-    suspend fun selectProfile(profile: NuvioProfile, sync: Boolean) {
-        if (!renderMainContent) {
-            appGateController?.beginContentReload()
-        }
-        switchingProfile = profile
-        try {
-            ProfileRepository.switchToProfile(profile.profileIndex)
-            warmProfileBoundRepositories()
-            if (sync) {
-                withContext(Dispatchers.Default) {
-                    SyncManager.pullAllForProfile(profile.profileIndex)
-                }
-            }
-        } finally {
-            switchingProfile = null
         }
     }
 
@@ -309,8 +289,13 @@ internal fun AppGate(
     // profile-bound repos, then pulls; Main is revealed only after that awaited sequence, which also
     // keeps AddonRepository.onProfileChanged from racing (and wiping) a fast pull.
     fun requestProfileSwitch(profile: NuvioProfile, sync: Boolean) {
-        // Do not replace LaunchedEffect's request while its reset/warm pipeline owns the lock.
-        if (pendingProfileSwitch != null || ProfileSwitchController.switchingTo.value != null) return
+        if (!ProfileGateRouting.admitsSwitchRequest(
+                hasPendingRequest = pendingProfileSwitch != null,
+                controllerSwitchingTo = ProfileSwitchController.switchingTo.value,
+            )
+        ) {
+            return
+        }
         if (!renderMainContent) {
             appGateController?.beginContentReload()
         }
@@ -628,15 +613,14 @@ internal fun AppGate(
                 }
             }
             LaunchScreen(
-                profile = switchingProfile
-                    ?: pendingProfileSwitch?.profile
+                profile = pendingProfileSwitch?.profile
                     ?: profileState.activeProfile
                     ?: profileState.profiles.firstOrNull(),
                 backdropVisible = gateScreen != AppGateScreen.Loading.name,
                 backdropColor = hoveredProfileColor,
                 showProfiles = launchScreenShowsProfiles,
-                // Fork: the switch runs through ProfileSwitchController (requestProfileSwitch), not
-                // upstream's preload-then-complete step, so there is nothing to finish here.
+                // Fork: the switch already runs through ProfileSwitchController (requestProfileSwitch),
+                // which does upstream's preload as its first step, so there is nothing to finish here.
                 onLoadingShown = {},
                 modifier = Modifier.fillMaxSize(),
             ) {
