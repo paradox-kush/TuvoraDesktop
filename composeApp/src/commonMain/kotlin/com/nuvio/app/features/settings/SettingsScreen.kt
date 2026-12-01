@@ -330,7 +330,6 @@ fun SettingsScreen(
             notificationsLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 EpisodeReleaseNotificationsRepository.refreshPermissionState()
             }
-            }
         }
 
         // Settings sub-pages are Compose-driven; seed a focus target so arrows/Return work right
