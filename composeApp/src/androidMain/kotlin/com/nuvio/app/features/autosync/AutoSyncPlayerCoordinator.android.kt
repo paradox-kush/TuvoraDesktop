@@ -84,6 +84,8 @@ internal class AutoSyncPlayerCoordinator(
 
     private fun ensureAudioFallback(): AudioSyncFallback? {
         audioFallback?.let { return it }
+        // Fork: same single-use-link gate as the container probe (AutoSyncSourcePolicy.mayProbe).
+        if (!mayProbeSource) return null
         return AudioSyncFallback.forExoPlayer(
             context = context,
             scope = scope,

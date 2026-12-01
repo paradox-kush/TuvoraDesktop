@@ -1,12 +1,12 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.core.diag.LogRedaction
 import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.nuvio.app.core.diagnostics.SentryNetworkBreadcrumbInterceptor
 import com.nuvio.app.core.network.NetworkErrorInterceptor
-import com.nuvio.app.features.streams.redactedForLogs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -87,7 +87,7 @@ object SubtitleFileCache {
                 val request = Request.Builder().url(input.url).build()
                 okHttpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
-                        Log.w(TAG, "HTTP ${response.code} downloading subtitle: ${input.url.redactedForLogs()}")
+                        Log.w(TAG, "HTTP ${response.code} downloading subtitle: ${LogRedaction.url(input.url)}")
                         return@withContext null
                     }
 
@@ -104,7 +104,7 @@ object SubtitleFileCache {
                     file
                 )
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to download subtitle file: ${input.url.redactedForLogs()}", e)
+                Log.w(TAG, "Failed to download subtitle file: ${LogRedaction.url(input.url)}: ${LogRedaction.text(e.toString())}")
                 file.delete()
                 null
             }

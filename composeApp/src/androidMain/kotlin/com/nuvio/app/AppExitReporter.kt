@@ -5,8 +5,9 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.os.Debug
+import android.os.Process
 import com.nuvio.app.core.build.AppVersionConfig
-import com.posthog.PostHog
+import com.nuvio.app.core.telemetry.api.TelemetryAccess
 import java.io.InputStream
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -25,6 +26,7 @@ object AppExitReporter {
 
     private const val PREFS = "app_exit_reporter"
     private const val KEY_LAST_SEEN_TS = "last_seen_exit_ts"
+    private const val KEY_SELF_EXIT = "self_exit_marker_v1"
     private const val KEY_SEEN_EXIT_IDS = "seen_exit_ids_v2"
     private const val KEY_RUN_STARTS = "run_starts_v2"
     private const val KEY_CURRENT_RUN_START = "current_run_start_v2"
@@ -41,6 +43,37 @@ object AppExitReporter {
     private const val TRACE_SCAN_CHARS = 120_000
     private const val PROCESS_SAMPLE_INTERVAL_SECONDS = 30L
     private val lock = Any()
+
+    /** Guards the self-exit marker's write and the report's read-compare-clear; separate from [lock] so the
+     *  deliberate-exit path never waits on breadcrumb or sampler writes. */
+    private val markerLock = Any()
+
+    /** Set by [attachContext]; lets deliberate-exit call sites mark without threading a Context through. */
+    @Volatile
+    private var appContext: Context? = null
+
+    /**
+     * Call first thing in Application.onCreate, regardless of consent: consent can be turned on mid-session, and
+     * [markSelfExit] from a context-less call site (platformExitApp) must still be able to write the marker. A plain
+     * assignment, no I/O.
+     */
+    fun attachContext(context: Context) {
+        appContext = context.applicationContext ?: context
+    }
+
+    /**
+     * Call immediately before a deliberate self-kill (user Exit, restart, icon change). Written with `commit()`: an
+     * `apply()` is asynchronous and would be lost to the SIGKILL that follows. Never throws.
+     */
+    fun markSelfExit(context: Context?, tag: String) {
+        runCatching {
+            val ctx = (context?.applicationContext ?: appContext) ?: return
+            val raw = SelfExitMarker.encode(tag, Process.myPid(), System.currentTimeMillis()) ?: return
+            synchronized(markerLock) {
+                ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_SELF_EXIT, raw).commit()
+            }
+        }
+    }
     private val diagnosticsSampler = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "AppDiagnosticsSampler").apply { isDaemon = true }
     }
@@ -62,6 +95,7 @@ object AppExitReporter {
     fun reportPendingExits(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val appContext = context.applicationContext
+        attachContext(appContext)
 
         // Snapshot the new run immediately, before it can fail. The binder query and trace reads
         // remain off the main thread and can never delay startup.
@@ -151,6 +185,24 @@ object AppExitReporter {
 
     private fun doReport(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val rawMarker = synchronized(markerLock) { prefs.getString(KEY_SELF_EXIT, null) }
+        var completed = false
+        try {
+            doReport(context, prefs, SelfExitMarker.decode(rawMarker))
+            completed = true
+        } finally {
+            // Consumed: one marker explains at most one earlier process. Compare-and-clear under the marker lock so a
+            // marker written meanwhile by markSelfExit (Exit pressed mid-report) is never deleted.
+            synchronized(markerLock) {
+                val storedNow = prefs.getString(KEY_SELF_EXIT, null)
+                if (SelfExitMarker.shouldClearAfterReport(rawMarker, storedNow, Process.myPid(), completed)) {
+                    prefs.edit().remove(KEY_SELF_EXIT).commit()
+                }
+            }
+        }
+    }
+
+    private fun doReport(context: Context, prefs: android.content.SharedPreferences, selfExitMarker: SelfExitMarker?) {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val exits = activityManager.getHistoricalProcessExitReasons(
             context.packageName,
@@ -163,6 +215,7 @@ object AppExitReporter {
         val seenIds = prefs.getStringSet(KEY_SEEN_EXIT_IDS, emptySet()).orEmpty().toMutableSet()
         val runContexts = readRunContexts(context)
 
+        val newestExitTimestamp = exits.maxOf { it.timestamp }
         exits.asSequence()
             .filter { it.timestamp > lastSeen }
             .sortedBy { it.timestamp }
@@ -176,10 +229,31 @@ object AppExitReporter {
                 )
                 if (exitId in seenIds) return@forEach
 
+                // Classification is pure (AppExitReportPolicy): our own tagged kill is counted, a cached/background
+                // reclaim is dropped, everything else reports. The end-of-loop timestamp advance below still moves
+                // past the skipped records.
+                val selfTag = SelfExitMarker.tagFor(selfExitMarker, exit.pid, exit.timestamp)
+                val outcome = AppExitReportPolicy.classify(reason, exit.importance, selfTag)
+                if (outcome is AppExitReportPolicy.Outcome.CountOnly) {
+                    TelemetryAccess.current().emit("app_exit", mapOf("reason" to "self_exit", "kind" to outcome.tag))
+                    return@forEach
+                }
+                if (outcome is AppExitReportPolicy.Outcome.Drop) {
+                    // Background reclaims are no longer silent: the send policy counts them in session_health.
+                    TelemetryAccess.current().emit("app_exit", mapOf("reason" to reason, "importance" to exit.importance))
+                    return@forEach
+                }
+                val promote = (outcome as AppExitReportPolicy.Outcome.Report).promote
+
                 val failedRun = findRunContext(exit.timestamp, runContexts)
                 val properties = buildProperties(context, exit, reason, failedRun)
-                PostHog.capture("app_exit", properties = properties)
-                if (shouldPromoteProcessExitToIssue(reason, exit.importance)) {
+                // The newest abnormal exit gets the previous run's flight-recorder trail: a native crash or a
+                // low-memory kill runs no handler, so the ring snapshot on disk is all that is left of its last minutes.
+                val withTrail = if (exit.timestamp == newestExitTimestamp) {
+                    TelemetryAccess.current().previousSessionTrail()?.let { properties + ("diag_trail" to it) } ?: properties
+                } else properties
+                TelemetryAccess.current().emit("app_exit", withTrail)
+                if (promote) {
                     captureExitIssue(reason, properties)
                 }
 
@@ -225,7 +299,12 @@ object AppExitReporter {
         sanitizeDiagnosticText(exit.description, MAX_DESCRIPTION_CHARS)?.let {
             put("description", it)
         }
-        readTraceExcerpt(exit)?.let { put("trace_excerpt", it) }
+        readTraceExcerpt(exit)?.let {
+            put("trace_excerpt", it)
+            // Names how the excerpt was produced so downstream never mistakes a best-effort native
+            // string-scrape for a structured/complete decode.
+            put("trace_format", traceFormatLabel(exit.reason))
+        }
 
         failedRun?.let { run ->
             put("failed_app_version", run.versionName)
@@ -290,14 +369,29 @@ object AppExitReporter {
 
     private fun readTraceExcerpt(exit: ApplicationExitInfo): String? = runCatching {
         exit.traceInputStream?.use { input ->
-            val focused = focusTraceOnMainThread(
-                text = readDiagnosticExcerpt(input, TRACE_SCAN_CHARS),
-                headChars = TRACE_HEAD_CHARS,
-                mainChars = MAX_TRACE_CHARS,
-            )
-            sanitizeDiagnosticText(focused, TRACE_HEAD_CHARS + MAX_TRACE_CHARS + ELISION.length)
+            if (isNativeTombstoneReason(exit.reason)) {
+                // Native crash/signal: the trace is a debuggerd tombstone, a PROTOBUF whose schema
+                // (system/core/debuggerd/proto/tombstone.proto) is NOT in the public SDK — and we
+                // bundle no protobuf runtime — so STRUCTURED NATIVE DECODING IS UNSUPPORTED. We keep a
+                // best-effort printable-string excerpt (signal, abort message, backtrace symbols),
+                // chosen by exit.reason rather than by sniffing for a NUL byte: a valid protobuf that
+                // happens to contain none would otherwise be misread as clean text and dumped verbatim.
+                // The crashing thread need not be "main", so no main-thread focus is applied here.
+                sanitizeDiagnosticText(readNativePrintableStrings(input, MAX_TRACE_CHARS), MAX_TRACE_CHARS)
+            } else {
+                // ANR / managed traces are text: keep a header slice + the blocked main-thread stack.
+                val focused = focusTraceOnMainThread(
+                    text = readDiagnosticExcerpt(input, TRACE_SCAN_CHARS),
+                    headChars = TRACE_HEAD_CHARS,
+                    mainChars = MAX_TRACE_CHARS,
+                )
+                sanitizeDiagnosticText(focused, TRACE_HEAD_CHARS + MAX_TRACE_CHARS + ELISION.length)
+            }
         }
     }.getOrNull()
+
+    private fun isNativeTombstoneReason(reason: Int): Boolean =
+        reason == ApplicationExitInfo.REASON_CRASH_NATIVE || reason == ApplicationExitInfo.REASON_SIGNALED
 
     /**
      * ApplicationExitInfo failures are ordinary analytics events by default, so they never
@@ -306,9 +400,9 @@ object AppExitReporter {
      */
     private fun captureExitIssue(reason: String, properties: Map<String, Any>) {
         runCatching {
-            PostHog.captureException(
-                throwable = AndroidProcessExitException(reason),
-                properties = properties + mapOf(
+            TelemetryAccess.current().reportException(
+                AndroidProcessExitException(reason),
+                properties + mapOf(
                     "\$exception_fingerprint" to processExitIssueFingerprint(reason),
                     "\$exception_level" to processExitIssueLevel(reason),
                     "diagnostic_source" to "application_exit_info",
@@ -544,9 +638,9 @@ object AppExitReporter {
                     destroyWaitMs = destroyWaitMs,
                 )
                 if (safeStage in MPV_WARNING_STAGES) {
-                    PostHog.capture(
+                    TelemetryAccess.current().emit(
                         "mpv_lifecycle_warning",
-                        properties = buildMap {
+                        buildMap {
                             put("mpv_instance_id", instanceId)
                             put("mpv_lifecycle_stage", safeStage)
                             put("mpv_active_instances", activeInstances)
@@ -876,7 +970,37 @@ internal fun focusTraceOnMainThread(text: String, headChars: Int, mainChars: Int
     return head + ELISION + main
 }
 
-/** Native tombstones are protobuf on newer Android versions; retain their printable strings. */
+/**
+ * The excerpt's provenance, decided by the OS exit reason (authoritative), NOT by content sniffing:
+ * a native crash/signal carries a protobuf tombstone we can only scrape best-effort; everything else
+ * is text we keep as-is (with main-thread focus applied by the caller).
+ */
+internal fun traceFormatLabel(reason: Int): String =
+    if (reason == ApplicationExitInfo.REASON_CRASH_NATIVE || reason == ApplicationExitInfo.REASON_SIGNALED) {
+        "native_tombstone_best_effort"
+    } else {
+        "text"
+    }
+
+/**
+ * Best-effort native excerpt: the printable ASCII runs (>= 4 chars) of a binary tombstone — its
+ * signal line, abort message, and backtrace symbols. This is explicitly NOT a structured protobuf
+ * decode (no bundled schema/runtime); it is chosen for native reasons regardless of whether the blob
+ * contains a NUL byte, so a valid protobuf with none is still scraped rather than dumped as "text".
+ */
+internal fun readNativePrintableStrings(input: InputStream, maxChars: Int): String {
+    val bytes = readBoundedBytes(input, maxChars * 4)
+    return Regex("[\\x20-\\x7E]{4,}")
+        .findAll(bytes.toString(Charsets.ISO_8859_1))
+        .joinToString("\n") { it.value }
+        .take(maxChars)
+}
+
+/**
+ * Text-path reader for ANR / managed traces. Returns UTF-8 text; if the blob is unexpectedly binary
+ * (a defensive fallback — the reason-based classifier already routes true tombstones away from here),
+ * its printable strings are extracted instead so the excerpt is never raw binary.
+ */
 internal fun readDiagnosticExcerpt(input: InputStream, maxChars: Int): String {
     val bytes = readBoundedBytes(input, maxChars * 4)
     if (bytes.none { it == 0.toByte() }) return bytes.toString(Charsets.UTF_8).take(maxChars)

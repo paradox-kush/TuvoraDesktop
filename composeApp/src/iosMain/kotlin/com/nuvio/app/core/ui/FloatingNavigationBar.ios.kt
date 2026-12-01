@@ -18,13 +18,7 @@ internal actual fun FloatingNavigationBar(
     compactSize: Boolean,
     glowEnabled: Boolean,
 ) {
-    NuvioNavigationBar(
-        modifier = modifier,
-        scrollState = scrollState,
-        hazeState = hazeState,
-        contentPadding = contentPadding,
-        compactSize = compactSize,
-    ) {
+    NuvioNavigationBar(modifier, scrollState, hazeState, contentPadding, compactSize) {
         items.forEach { item ->
             when {
                 item.icon != null -> NavItem(

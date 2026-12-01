@@ -75,9 +75,9 @@ internal actual object XtreamAccountStorage {
     }
 
     actual fun loadPinSuggestionsJson(profileId: Int): String? =
-        NSUserDefaults.standardUserDefaults.stringForKey("live_pin_suggestions_$profileId")
+        NSUserDefaults.standardUserDefaults.stringForKey("xtream_pin_suggestions_$profileId")
 
     actual fun savePinSuggestionsJson(profileId: Int, json: String) {
-        NSUserDefaults.standardUserDefaults.setObject(json, forKey = "live_pin_suggestions_$profileId")
+        NSUserDefaults.standardUserDefaults.setObject(json, forKey = "xtream_pin_suggestions_$profileId")
     }
 }

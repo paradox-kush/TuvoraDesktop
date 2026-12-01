@@ -5,6 +5,8 @@ import android.content.res.Configuration
 import com.nuvio.app.features.audiosync.AudioSyncFallback
 import com.nuvio.app.features.autosync.AutoSyncPreferencesAndroid
 import android.os.Bundle
+import androidx.activity.ComponentActivity
+import android.os.Build
 import androidx.activity.compose.setContent
 
 import androidx.activity.enableEdgeToEdge
@@ -14,6 +16,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.nuvio.app.core.auth.AuthStorage
 import com.nuvio.app.core.network.ServerConfigurationStorage
 import com.nuvio.app.core.diagnostics.SentryInitializer
+import com.nuvio.app.core.deeplink.IncomingLinkPolicy
 import com.nuvio.app.core.deeplink.handleAppUrl
 import com.nuvio.app.core.storage.PlatformLocalAccountDataCleaner
 import com.nuvio.app.core.sync.SyncClientIdentityStorage
@@ -37,6 +40,7 @@ import com.nuvio.app.features.player.PlayerSettingsStorage
 import com.nuvio.app.features.player.PlayerTrackPreferenceStorage
 import com.nuvio.app.features.player.ExternalPlayerPlatform
 import com.nuvio.app.features.player.SubtitleFileCache
+import com.nuvio.app.features.player.AndroidPictureInPictureContext
 import com.nuvio.app.features.player.PlayerPictureInPictureManager
 import com.nuvio.app.features.player.PipRemoteActionReceiver
 import com.nuvio.app.features.p2p.P2pSettingsStorage
@@ -79,28 +83,62 @@ open class MainActivity : AppCompatActivity() {
     private var pipRemoteActionReceiver: PipRemoteActionReceiver? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        LiveMainActivities.created(javaClass.name)
         installSplashScreen()
         enableEdgeToEdge(
             navigationBarStyle = SystemBarStyle.dark(
                 scrim = 0xFF020404.toInt(),
             ),
         )
+        // TEMPORARY field diagnosis (S24 "posters don't load after a switch", 2026-08-16).
+        // Debug builds only — applicationInfo.FLAG_DEBUGGABLE, not BuildConfig.DEBUG, because the
+        // TV codebase has been bitten by a debug variant that sets isDebuggable=false. Remove with
+        // HubTrace once the question is answered.
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            com.nuvio.app.core.diag.HubTrace.start(System.currentTimeMillis())
+        }
         ThemeSettingsStorage.initialize(applicationContext)
         AppIconPlatform.initialize(applicationContext)
         SentrySettingsStorage.initialize(applicationContext)
         SentryInitializer.start(application)
         super.onCreate(savedInstanceState)
+        // A REAL UI launch (not a headless worker run) — open the recovery gate's "reached
+        // interactive" attempt now. Idempotent per process; markInteractiveReached() fires from the
+        // first screen breadcrumb.
+        com.nuvio.app.core.journal.StartupJournal.markUiLaunchStarted()
         AutoSyncPreferencesAndroid.initialize(applicationContext) // AutoSync hook
         AudioSyncFallback.initialize(applicationContext)
         window.setBackgroundDrawableResource(R.color.nuvio_background)
+        // Opt the whole window out of autofill.
+        //
+        // Fixes an unhandled crash first seen on 1.4.35 (SM-S931B, a crash loop): a recomposition
+        // of the Downloads screen reached Compose's AndroidAutofillManager, which marshals the
+        // autofill view structure across Binder — `android.os.TransactionTooLargeException: data
+        // parcel size 765276 bytes` against the 1MB limit. Known platform trap, and Google's own
+        // documented workaround for autofill-caused crashes is exactly this flag
+        // (https://issuetracker.google.com/issues/221094908).
+        //
+        // Safe because this app has NEVER integrated autofill: there is not one `autofillHints`,
+        // `AutofillType`, or `contentType` semantic anywhere in the codebase, and Compose's autofill
+        // is opt-in via `contentType`. So nothing we designed depends on it — only the platform's
+        // heuristic guessing at unhinted BasicTextFields, which is what was crashing us.
+        //
+        // If real password-manager support is wanted later, the fix is NOT to delete this line: add
+        // `contentType` semantics to the sign-in fields and narrow this to the screens that have no
+        // text input.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            window.decorView.importantForAutofill =
+                android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        }
         pipRemoteActionReceiver = PipRemoteActionReceiver.register(this)
         SyncClientIdentityStorage.initialize(applicationContext)
-        AddonHttpClientProvider.initialize(applicationContext)
-        AddonStorage.initialize(applicationContext)
         // Fork-feature startup (DB drivers + refresh worker) via the neutral Android startup
         // registry; the fork references live in the exempt AndroidFeatureWiring, not here (S10c).
+        // All are independent inits, so batching them at one call preserves behaviour.
         registerAndroidStartup()
         com.nuvio.app.core.startup.AndroidStartup.runStartup(applicationContext)
+        AddonHttpClientProvider.initialize(applicationContext)
+        AddonStorage.initialize(applicationContext)
         AuthStorage.initialize(applicationContext)
         ServerConfigurationStorage.initialize(applicationContext)
         LibraryStorage.initialize(applicationContext)
@@ -114,6 +152,7 @@ open class MainActivity : AppCompatActivity() {
         P2pStreamingEngine.initialize(applicationContext)
         UsenetPlatform.initialize(applicationContext)
         ExternalPlayerPlatform.initialize(applicationContext)
+        AndroidPictureInPictureContext.initialize(applicationContext)
         SubtitleFileCache.initialize(applicationContext)
         ProfileStorage.initialize(applicationContext)
         AvatarStorage.initialize(applicationContext)
@@ -134,6 +173,7 @@ open class MainActivity : AppCompatActivity() {
         TraktSettingsStorage.initialize(applicationContext)
         PlatformMdbListAuthPersistence.initialize(applicationContext)
         ServerStorage.initialize(applicationContext)
+        com.nuvio.app.features.servers.PlatformLegacyMediaServerSource.initialize(applicationContext)
         PlatformMdbListSyncStorage.initialize(applicationContext)
         SimklAuthStorage.initialize(applicationContext)
         SimklSyncStorage.initialize(applicationContext)
@@ -162,17 +202,21 @@ open class MainActivity : AppCompatActivity() {
         // Same deal for the profile-picture picker (PickVisualMedia).
         com.nuvio.app.features.profiles.AvatarImagePicker.initialize(applicationContext)
         com.nuvio.app.features.profiles.AvatarImagePicker.bindActivity(this)
-        handleIncomingAppIntent(intent)
+        // Only a genuine launch acts on its link; a recreated activity (locale / dark mode / process restore)
+        // would otherwise replay a Cancelled or spent setup code (security M2).
+        handleIncomingAppIntent(intent, restoredFromSavedState = savedInstanceState != null)
 
         setContent {
-            App()
+            installFeatures {
+                App()
+            }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingAppIntent(intent)
+        handleIncomingAppIntent(intent, restoredFromSavedState = false)
     }
 
     override fun onUserLeaveHint() {
@@ -189,6 +233,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        LiveMainActivities.destroyed(javaClass.name)
         EpisodeReleaseNotificationPlatform.unbindActivity(this)
         val receiver = pipRemoteActionReceiver
         if (receiver != null) {
@@ -209,9 +254,16 @@ open class MainActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
-    private fun handleIncomingAppIntent(intent: Intent?) {
-        val appUrl = (intent?.dataString ?: intent?.getStringExtra(LinkActivity.EXTRA_LINK))?.trim().orEmpty()
-        if (appUrl.isBlank()) return
+    private fun handleIncomingAppIntent(intent: Intent?, restoredFromSavedState: Boolean) {
+        val dataString = intent?.dataString ?: intent?.getStringExtra(LinkActivity.EXTRA_LINK)
+        val appUrl = IncomingLinkPolicy.linkToHandle(restoredFromSavedState, dataString)
+        // Consumed either way: the OS keeps this Intent (and the code in its data) for the task and hands it back
+        // on every recreation, so the link is removed from it once seen.
+        if (dataString != null) {
+            intent?.data = null
+            intent?.removeExtra(LinkActivity.EXTRA_LINK)
+        }
+        if (appUrl == null) return
         handleAppUrl(appUrl)
     }
 }

@@ -111,12 +111,12 @@ import com.nuvio.app.features.player.onLiveSnapshotStopped
 import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.NativeControlsVisibilityPolicy
 import com.nuvio.app.features.player.PlayerControlsAction
+import com.nuvio.app.features.player.PlayerControlInfoSection
 import com.nuvio.app.features.player.PlayerControlsState
+import com.nuvio.app.features.player.PlayerMediaInfo
+import com.nuvio.app.features.player.rememberStreamInfoSections
 import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerSettingsRepository
-import com.nuvio.app.features.player.PlayerStreamInfo
-import com.nuvio.app.features.player.StreamInfoOverlay
-import com.nuvio.app.features.player.rememberStreamInfoLines
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import com.nuvio.app.features.player.PlayerResizeMode
 import com.nuvio.app.features.player.labelRes
@@ -137,6 +137,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.cd_stream_info
 import nuvio.composeapp.generated.resources.compose_search_clear
 import nuvio.composeapp.generated.resources.compose_livetv_search_channels
 import nuvio.composeapp.generated.resources.compose_livetv_search_no_match
@@ -236,11 +237,9 @@ fun LiveTvScreen(
     var snapshot by remember { mutableStateOf(PlayerPlaybackSnapshot()) }
     var userPausedPlain by remember { mutableStateOf(false) }
     var controller by remember { mutableStateOf<PlayerEngineController?>(null) }
-    // Live TV hosts its own player surface rather than going through PlayerScreen, so the
-    // stream readout has to be wired up here too — this is the surface users actually ask
-    // "what resolution is this channel?" about.
-    var streamInfo by remember { mutableStateOf(PlayerStreamInfo()) }
-    var showStreamInfo by remember { mutableStateOf(false) }
+    // Desktop draws the player controls natively, above Compose: the native Stream info button sends `streamInfo`,
+    // this screen reads the engine's live facts, and the native modal renders upstream's stream-info sections.
+    var streamMediaInfo by remember { mutableStateOf(PlayerMediaInfo()) }
     var retryTick by remember { mutableStateOf(0) }
     // B259: when the last connection to the provider failed or was let go (TraktPlatformClock ms; null = none since
     // the current source resolved). A single-use (Stalker) re-mint inside LiveRemintSpacingPolicy's window meets the
@@ -1215,7 +1214,22 @@ fun LiveTvScreen(
                         if (fullscreen) Modifier.clickable { controlsVisible = !controlsVisible } else Modifier,
                     ),
             ) {
+                val streamInfoHeader = LiveStreamInfoPolicy.header(currentTitle, nowNext.now?.title, catchUp?.programmeTitle)
+                val streamInfoSections = rememberStreamInfoSections(
+                    addonName = streamInfoHeader.sourceName,
+                    addonLogo = currentLogo,
+                    streamName = streamInfoHeader.streamName,
+                    streamDescription = null,
+                    playbackEngine = controller?.playbackEngine,
+                    serverPlayback = null,
+                    mediaInfo = streamMediaInfo,
+                    audioTrack = null,
+                    subtitleTrack = null,
+                    addonSubtitle = null,
+                )
                 LivePlayerSurface(
+                    streamInfoLabel = stringResource(Res.string.cd_stream_info),
+                    streamInfoSections = streamInfoSections,
                     // Dropping the source also removes the native video layer, which sits ABOVE
                     // Compose on desktop — otherwise it would hide the error pill below.
                     source = surfaceSource.takeUnless { startupFailed || replayStartupFailed },
@@ -1231,7 +1245,12 @@ fun LiveTvScreen(
                     // answers the action, which is how Live TV became a room with no door on
                     // macOS/Windows. Inert on Android/iOS: they ignore both parameters.
                     onControlsEvent = { type, value ->
-                        runPauseIntent(LivePauseNativeControls.forEvent(type, value, pause.state.value))
+                        if (type == "streamInfo") {
+                            scope.launch { streamMediaInfo = controller?.getMediaInfo() ?: PlayerMediaInfo() }
+                            true
+                        } else {
+                            runPauseIntent(LivePauseNativeControls.forEvent(type, value, pause.state.value))
+                        }
                     },
                     onScrubFinished = { positionMs ->
                         runPauseIntent(LivePauseNativeControls.forScrubFinish(positionMs, pause.state.value))
@@ -1415,31 +1434,6 @@ fun LiveTvScreen(
                             if (message != null) onCatchUpFailure(message)
                         }
                     },
-                )
-
-                // Re-read per channel: switching channels in place keeps this composable
-                // alive, so keying only on isPlaying would show the first channel's facts.
-                LaunchedEffect(snapshot.isPlaying, source) {
-                    if (!snapshot.isPlaying) return@LaunchedEffect
-                    if (!PlayerSettingsRepository.uiState.value.showStreamInfo) return@LaunchedEffect
-                    // mpv's video-bitrate is a throttled rolling estimate measured over
-                    // keyframe intervals — at first frame it is still 0. Let it settle so
-                    // the bitrate row isn't dropped on every live channel.
-                    delay(STREAM_INFO_SETTLE_MS)
-                    val info = controller?.getStreamInfo() ?: return@LaunchedEffect
-                    if (!info.hasAnyValue) return@LaunchedEffect
-                    streamInfo = info
-                    showStreamInfo = true
-                }
-
-                StreamInfoOverlay(
-                    lines = rememberStreamInfoLines(streamInfo),
-                    isVisible = showStreamInfo,
-                    onAnimationComplete = { showStreamInfo = false },
-                    modifier = Modifier.align(Alignment.TopEnd),
-                    // Sits below the fullscreen button and the LIVE badge, which own the
-                    // top edge of the dock.
-                    contentPadding = PaddingValues(end = 16.dp, top = 76.dp),
                 )
 
                 if (LiveTvErrorFramePolicy.coverVideo(resolveError || startupFailed || replayStartupFailed, playbackError != null)) {
@@ -1853,6 +1847,8 @@ private fun LivePlayerSurface(
     title: String,
     resizeMode: PlayerResizeMode,
     videoZoom: VideoZoom,
+    streamInfoLabel: String,
+    streamInfoSections: List<PlayerControlInfoSection>,
     onControlsEvent: (String, Double) -> Boolean,
     onScrubFinished: (Long) -> Boolean,
     onControlsAction: (PlayerControlsAction) -> Boolean,
@@ -1871,9 +1867,11 @@ private fun LivePlayerSurface(
     // must mirror that, or it keeps pushing an unchanged `controlsVisible = true` which the engine
     // drops, and the controls never return on mouse movement.
     var nativeControlsVisible by remember { mutableStateOf(true) }
-    val controlsState = remember(title, resizeLabel, isCatchUpPlayback, nativeControlsVisible, rewind) {
+    val controlsState = remember(title, resizeLabel, isCatchUpPlayback, nativeControlsVisible, rewind, streamInfoLabel, streamInfoSections) {
         PlayerControlsState(
             title = title,
+            streamInfoLabel = streamInfoLabel,
+            streamInfoSections = streamInfoSections,
             resizeModeLabel = resizeLabel,
             isLive = !isCatchUpPlayback,
             controlsVisible = nativeControlsVisible,
@@ -2066,7 +2064,6 @@ private fun OverlayIconButton(
 }
 
 /** How long to let mpv measure a bitrate before reading the stream info. */
-private const val STREAM_INFO_SETTLE_MS = 2500L
 
 // ---------------------------------------------------------------------------------------------
 // Catch-up

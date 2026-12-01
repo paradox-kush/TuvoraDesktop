@@ -22,7 +22,7 @@ import okhttp3.Response
 
 /**
  * Container index range requests: share PlayerPlaybackNetworking's warm connection pool,
- * dispatcher, IPv4-first DNS, HTTP/2 + HTTP/1.1 negotiation, and self-signed server fallback,
+ * dispatcher, IPv4-first DNS, HTTP/2 + HTTP/1.1 negotiation, and (fork: strict TLS — no self-signed fallback),
  * with tight per-request timeouts.
  */
 private val containerIndexHttpClient: OkHttpClient by lazy {

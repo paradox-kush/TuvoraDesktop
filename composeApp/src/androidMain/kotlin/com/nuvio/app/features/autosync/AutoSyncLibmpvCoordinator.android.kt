@@ -49,8 +49,10 @@ internal fun rememberLibmpvAutoSyncCoordinator(
             getPreferredLanguage = { latestPreferredLanguage.value },
             platform = AndroidAutoSyncMpvPlatform(context.applicationContext),
             mayProbeSource = mayProbeSource,
+            // Fork: the audio fallback reads the source itself, so it obeys the same
+            // single-use-link gate as the container probe (AutoSyncSourcePolicy.mayProbe).
             audioFallbackFactory = {
-                latestGetMpvHost.value()?.let { host ->
+                if (!mayProbeSource) null else latestGetMpvHost.value()?.let { host ->
                     AudioSyncFallback.forMpv(
                         context = context.applicationContext,
                         scope = scope,

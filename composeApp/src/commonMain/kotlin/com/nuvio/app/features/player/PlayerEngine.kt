@@ -322,10 +322,6 @@ data class PlayerControlsState(
     val controlsVisible: Boolean = true,
     val parentalWarnings: List<ParentalWarning> = emptyList(),
     val showParentalGuide: Boolean = false,
-    // Mirrors the parental guide pair: rendered by the native controls web layer on
-    // desktop, where Compose draws underneath the native video and cannot overlay it.
-    val streamInfoLines: List<StreamInfoLine> = emptyList(),
-    val showStreamInfo: Boolean = false,
     /** Bumped when the runtime refuses a native play/pause request: the controls drop their optimistic state. */
     val playbackResyncToken: Long = 0L,
     val showOpeningOverlay: Boolean = false,

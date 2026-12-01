@@ -12,6 +12,8 @@ import com.nuvio.app.core.contracts.MemoryTierPolicy
 import com.nuvio.app.features.common.lifecycle.FeatureRegistry
 import com.nuvio.app.features.autosync.AutoSyncPreferencesIos
 import com.nuvio.app.navigation.AppRoute
+import kotlin.experimental.ExperimentalNativeApi
+import kotlin.native.setUnhandledExceptionHook
 import platform.Foundation.NSProcessInfo
 import platform.UIKit.UIColor
 import platform.UIKit.UIViewController
@@ -102,6 +104,9 @@ private fun nuvioComposeViewController(
  */
 private fun ensureIosRuntimeBootstrapped() {
     if (!FeatureRegistry.isInitialized) {
+        // Idempotent: Swift already called it in init(); this covers a host that did not (the crash hook installs first).
+        com.nuvio.app.core.telemetry.internal.IosTelemetry.start()
+        installUnhandledExceptionReporter()
         registerFeatureContributions()
     }
     // Static half of the iOS memory probe (ProcessInfo.physicalMemory); the dynamic pressure
@@ -109,4 +114,33 @@ private fun ensureIosRuntimeBootstrapped() {
     MemoryPortAccess.current().setBaseTier(
         MemoryTierPolicy.iosTier(NSProcessInfo.processInfo.physicalMemory.toLong()),
     )
+    // iOS has no headless worker entry (no WorkManager), so every process start is a UI launch: take
+    // the decision AND open the UI-launch attempt together (markUiLaunchStarted decides first).
+    // markInteractiveReached() fires from the first screen breadcrumb. Idempotent per process.
+    com.nuvio.app.core.journal.StartupJournal.markUiLaunchStarted()
+}
+
+/**
+ * Route escaped Kotlin exceptions on iOS to the Telemetry v2 crash record instead of a silent abort(). The record
+ * itself is written by the hook `IosTelemetry.start()` installs (first, before this one); this hook only decides
+ * whether the exception is the benign scene race (swallowed) or a real crash (handed on to that hook). Without this hook,
+ * an unhandled Kotlin exception on the main thread goes straight to the Kotlin/Native terminate
+ * handler → abort(), and never reaches PostHog (its Swift-level autocapture doesn't see K/N throws).
+ *
+ * The known-benign Compose-Multiplatform iOS overlay race (JetBrains/compose-multiplatform#4916 —
+ * "ComposeScene is closed": a Popup/menu/sheet scene is disposed while a trailing setContent /
+ * pointer event is still routed to it) is SWALLOWED — the scene is being torn down anyway, so
+ * continuing is safe and avoids a crash the app can't otherwise prevent on CMP 1.11.1. Every other
+ * exception is reported and then re-raised through the previous hook, preserving crash semantics.
+ */
+@OptIn(ExperimentalNativeApi::class)
+private fun installUnhandledExceptionReporter() {
+    var previous: ((Throwable) -> Unit)? = null
+    previous = setUnhandledExceptionHook { throwable ->
+        val benignSceneRace = throwable is IllegalStateException &&
+            throwable.message?.contains("ComposeScene is closed") == true
+        if (!benignSceneRace) {
+            previous?.invoke(throwable)
+        }
+    }
 }
