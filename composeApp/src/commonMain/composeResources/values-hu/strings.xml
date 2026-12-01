@@ -598,7 +598,7 @@
     <string name="settings_licenses_attributions_trakt_title">Trakt</string>
     <string name="settings_licenses_attributions_trakt_body">A Tuvora a Trakthoz kapcsolódik a fiókhitelesítés, a megtekintési előzmények, a folyamat-szinkronizálás, a könyvtáradatok, az értékelések, a listák és a hozzászólások kezeléséhez. A Tuvora nem áll kapcsolatban a Trakttal, és a Trakt nem támogatja azt.</string>
     <string name="settings_licenses_attributions_simkl_title">Simkl</string>
-    <string name="settings_licenses_attributions_simkl_body">A Nuvio a Simkl szolgáltatását használja a fiók hitelesítéséhez, a megnézendők listájához, a megtekintési előzményekhez, a lejátszási előrehaladáshoz és a scrobblinghoz. A filmek, sorozatok és animék követési adatait a Simkl biztosítja. A Nuvio nem áll kapcsolatban a Simkllel, és a Simkl nem támogatja azt.</string>
+    <string name="settings_licenses_attributions_simkl_body">A Tuvora a Simkl szolgáltatását használja a fiók hitelesítéséhez, a megnézendők listájához, a megtekintési előzményekhez, a lejátszási előrehaladáshoz és a scrobblinghoz. A filmek, sorozatok és animék követési adatait a Simkl biztosítja. A Tuvora nem áll kapcsolatban a Simkllel, és a Simkl nem támogatja azt.</string>
     <string name="settings_licenses_attributions_premiumize_title">Premiumize</string>
     <string name="settings_licenses_attributions_premiumize_body">A Tuvora a Premiumize szolgáltatáshoz kapcsolódik a fiók hitelesítése, a felhő könyvtár elérése, a gyorsítótár ellenőrzése és a felhőalapú lejátszási funkciók érdekében. A Tuvora nem áll kapcsolatban a Premiumize-zal, és az nem támogatja azt.</string>
     <string name="settings_licenses_attributions_torbox_title">TorBox</string>

@@ -626,7 +626,7 @@
     <string name="settings_licenses_attributions_trakt_title">Trakt</string>
     <string name="settings_licenses_attributions_trakt_body">Tuvora се свързва с Trakt за удостоверяване на акаунт, история на гледанете, синхронизиране на напредъка, данни от библиотеката, оценки, списъци и коментари. Tuvora не е свързан с или одобрен от Trakt.</string>
     <string name="settings_licenses_attributions_simkl_title">Simkl</string>
-    <string name="settings_licenses_attributions_simkl_body">Nuvio се свързва със Simkl за удостоверяване на акаунт, списъци за гледане, история на гледане, напредък и скроблинг. Данните за филми, ТВ и аниме се предоставят от Simkl. Nuvio не е свързан или одобрен от Simkl.</string>
+    <string name="settings_licenses_attributions_simkl_body">Tuvora се свързва със Simkl за удостоверяване на акаунт, списъци за гледане, история на гледане, напредък и скроблинг. Данните за филми, ТВ и аниме се предоставят от Simkl. Tuvora не е свързан или одобрен от Simkl.</string>
     <string name="settings_licenses_attributions_premiumize_title">Premiumize</string>
     <string name="settings_licenses_attributions_premiumize_body">Tuvora се свързва с Premiumize за удостоверяване на акаунт, достъп до облачна библиотека, проверки на кеша и функции за облачно възпроизвеждане. Tuvora не е свързан с или одобрен от Premiumize.</string>
     <string name="settings_licenses_attributions_torbox_title">TorBox</string>

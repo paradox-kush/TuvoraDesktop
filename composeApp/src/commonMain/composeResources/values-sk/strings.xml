@@ -2050,7 +2050,7 @@
     <string name="compose_settings_page_tracking">Sledovanie obsahu</string>
     <string name="compose_settings_root_tracking_description">Pripojte poskytovateľov sledovania obsahu a vyberte, ktorý z nich bude napájať vašu Knižnicu a Pokračovať v sledovaní.</string>
     <string name="settings_licenses_attributions_simkl_title">Simkl</string>
-    <string name="settings_licenses_attributions_simkl_body">Aplikácia Nuvio sa pripája k službe Simkl na účely overenia účtu, zoznamov sledovania, histórie sledovania, priebehu prehrávania a scrobblovania. Údaje o sledovaní filmov, seriálov a anime poskytuje služba Simkl. Aplikácia Nuvio nie je spojená so službou Simkl ani ňou nie je podporovaná.</string>
+    <string name="settings_licenses_attributions_simkl_body">Aplikácia Tuvora sa pripája k službe Simkl na účely overenia účtu, zoznamov sledovania, histórie sledovania, priebehu prehrávania a scrobblovania. Údaje o sledovaní filmov, seriálov a anime poskytuje služba Simkl. Aplikácia Tuvora nie je spojená so službou Simkl ani ňou nie je podporovaná.</string>
     <string name="compose_tracking_list_picker_loading">Načítavajú sa zoznamy…</string>
     <string name="compose_tracking_list_picker_subtitle">Vyberte, kam chcete tento titul uložiť</string>
     <string name="settings_tracking_data_sources">Zdroje</string>
