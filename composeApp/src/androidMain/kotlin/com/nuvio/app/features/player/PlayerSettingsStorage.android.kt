@@ -28,8 +28,14 @@ actual object PlayerSettingsStorage {
     private const val showParentalGuideKey = "show_parental_guide"
     private const val resizeModeKey = "resize_mode"
     private const val holdToSpeedEnabledKey = "hold_to_speed_enabled"
+    // Device-local (not in syncKeys): see PlayerSettingsUiState.rememberPlayerPreferences.
+    private const val rememberPlayerPreferencesKey = "remember_player_preferences"
+    private const val subtitleSideMarginPercentKey = "subtitle_side_margin_percent"
+    // F13: device-local like the other buffer/engine choices (network- and device-dependent).
+    private const val liveBufferSecondsKey = "live_buffer_seconds"
     private const val holdToSpeedValueKey = "hold_to_speed_value"
     private const val touchGesturesEnabledKey = "touch_gestures_enabled"
+    private const val pictureInPictureEnabledKey = "picture_in_picture_enabled"
     private const val externalPlayerEnabledKey = "external_player_enabled"
     private const val externalPlayerForwardSubtitlesKey = "external_player_forward_subtitles"
     private const val externalPlayerSendSkipSegmentsKey = "external_player_send_skip_segments"
@@ -126,8 +132,6 @@ actual object PlayerSettingsStorage {
     private const val iosContrastKey = "ios_contrast"
     private const val iosSaturationKey = "ios_saturation"
     private const val iosGammaKey = "ios_gamma"
-    private const val nvidiaRtxSuperResolutionEnabledKey = "nvidia_rtx_super_resolution_enabled"
-    private const val nvidiaRtxHdrEnabledKey = "nvidia_rtx_hdr_enabled"
     private val syncKeys = listOf(
         showLoadingOverlayKey,
         showPlayerLoadingStatusKey,
@@ -136,9 +140,6 @@ actual object PlayerSettingsStorage {
         resizeModeKey,
         holdToSpeedEnabledKey,
         holdToSpeedValueKey,
-        nvidiaRtxSuperResolutionEnabledKey,
-        nvidiaRtxHdrEnabledKey,
-
         touchGesturesEnabledKey,
         externalPlayerEnabledKey,
         externalPlayerForwardSubtitlesKey,
@@ -337,6 +338,46 @@ actual object PlayerSettingsStorage {
             ?.apply()
     }
 
+    actual fun loadRememberPlayerPreferences(): Boolean? =
+        preferences?.let { sharedPreferences ->
+            val key = ProfileScopedKey.of(rememberPlayerPreferencesKey)
+            if (sharedPreferences.contains(key)) sharedPreferences.getBoolean(key, true) else null
+        }
+
+    actual fun saveRememberPlayerPreferences(enabled: Boolean) {
+        preferences
+            ?.edit()
+            ?.putBoolean(ProfileScopedKey.of(rememberPlayerPreferencesKey), enabled)
+            ?.apply()
+    }
+
+    actual fun loadLiveBufferSeconds(): Int? =
+        preferences?.let { sharedPreferences ->
+            val key = ProfileScopedKey.of(liveBufferSecondsKey)
+            if (sharedPreferences.contains(key)) sharedPreferences.getInt(key, 0) else null
+        }
+
+    actual fun saveLiveBufferSeconds(seconds: Int) {
+        preferences?.edit()?.putInt(ProfileScopedKey.of(liveBufferSecondsKey), seconds)?.apply()
+    }
+
+    actual fun loadSubtitleSideMarginPercent(): Int? =
+        preferences?.let { sharedPreferences ->
+            val key = ProfileScopedKey.of(subtitleSideMarginPercentKey)
+            if (sharedPreferences.contains(key)) {
+                sharedPreferences.getInt(key, SubtitleStyleState.DEFAULT.sideMarginPercent)
+            } else {
+                null
+            }
+        }
+
+    actual fun saveSubtitleSideMarginPercent(percent: Int) {
+        preferences
+            ?.edit()
+            ?.putInt(ProfileScopedKey.of(subtitleSideMarginPercentKey), percent)
+            ?.apply()
+    }
+
     actual fun loadHoldToSpeedEnabled(): Boolean? =
         preferences?.let { sharedPreferences ->
             val key = ProfileScopedKey.of(holdToSpeedEnabledKey)
@@ -385,6 +426,23 @@ actual object PlayerSettingsStorage {
         preferences
             ?.edit()
             ?.putBoolean(ProfileScopedKey.of(touchGesturesEnabledKey), enabled)
+            ?.apply()
+    }
+
+    actual fun loadPictureInPictureEnabled(): Boolean? =
+        preferences?.let { sharedPreferences ->
+            val key = ProfileScopedKey.of(pictureInPictureEnabledKey)
+            if (sharedPreferences.contains(key)) {
+                sharedPreferences.getBoolean(key, true)
+            } else {
+                null
+            }
+        }
+
+    actual fun savePictureInPictureEnabled(enabled: Boolean) {
+        preferences
+            ?.edit()
+            ?.putBoolean(ProfileScopedKey.of(pictureInPictureEnabledKey), enabled)
             ?.apply()
     }
 
@@ -1230,6 +1288,16 @@ actual object PlayerSettingsStorage {
             }
         }
 
+    actual fun loadAutoSkipSegmentTypes(): Set<String>? =
+        preferences?.let { sharedPreferences ->
+            val key = ProfileScopedKey.of(autoSkipSegmentTypesKey)
+            if (sharedPreferences.contains(key)) sharedPreferences.getStringSet(key, emptySet())?.toSet() else null
+        }
+
+    actual fun saveAutoSkipSegmentTypes(types: Set<String>) {
+        preferences?.edit()?.putStringSet(ProfileScopedKey.of(autoSkipSegmentTypesKey), types)?.apply()
+    }
+
     actual fun loadAutoSkipMovieCredits(): Boolean? =
         preferences?.let { sharedPreferences ->
             val key = ProfileScopedKey.of(autoSkipMovieCreditsKey)
@@ -1255,23 +1323,6 @@ actual object PlayerSettingsStorage {
         preferences
             ?.edit()
             ?.putBoolean(ProfileScopedKey.of(skipIntroEnabledKey), enabled)
-            ?.apply()
-    }
-
-    actual fun loadAutoSkipSegmentTypes(): Set<String>? =
-        preferences?.let { sharedPreferences ->
-            val key = ProfileScopedKey.of(autoSkipSegmentTypesKey)
-            if (sharedPreferences.contains(key)) {
-                sharedPreferences.getStringSet(key, emptySet()) ?: emptySet()
-            } else {
-                null
-            }
-        }
-
-    actual fun saveAutoSkipSegmentTypes(segmentTypes: Set<String>) {
-        preferences
-            ?.edit()
-            ?.putStringSet(ProfileScopedKey.of(autoSkipSegmentTypesKey), segmentTypes)
             ?.apply()
     }
 
@@ -1624,41 +1675,6 @@ actual object PlayerSettingsStorage {
         saveIosInt(iosGammaKey, value)
     }
 
-    actual fun loadNvidiaRtxSuperResolutionEnabled(): Boolean? =
-        preferences?.let { sharedPreferences ->
-            val key = ProfileScopedKey.of(nvidiaRtxSuperResolutionEnabledKey)
-            if (sharedPreferences.contains(key)) {
-                sharedPreferences.getBoolean(key, false)
-            } else {
-                null
-            }
-        }
-
-    actual fun saveNvidiaRtxSuperResolutionEnabled(enabled: Boolean) {
-        preferences
-            ?.edit()
-            ?.putBoolean(ProfileScopedKey.of(nvidiaRtxSuperResolutionEnabledKey), enabled)
-            ?.apply()
-    }
-
-    actual fun loadNvidiaRtxHdrEnabled(): Boolean? =
-        preferences?.let { sharedPreferences ->
-            val key = ProfileScopedKey.of(nvidiaRtxHdrEnabledKey)
-            if (sharedPreferences.contains(key)) {
-                sharedPreferences.getBoolean(key, false)
-            } else {
-                null
-            }
-        }
-
-    actual fun saveNvidiaRtxHdrEnabled(enabled: Boolean) {
-        preferences
-            ?.edit()
-            ?.putBoolean(ProfileScopedKey.of(nvidiaRtxHdrEnabledKey), enabled)
-            ?.apply()
-    }
-
-
     actual fun exportToSyncPayload(): JsonObject = PlayerSyncLocalKeys.stripLocal(buildJsonObject {
         loadShowLoadingOverlay()?.let { put(showLoadingOverlayKey, encodeSyncBoolean(it)) }
         loadShowPlayerLoadingStatus()?.let { put(showPlayerLoadingStatusKey, encodeSyncBoolean(it)) }
@@ -1759,12 +1775,12 @@ actual object PlayerSettingsStorage {
         loadIosContrast()?.let { put(iosContrastKey, encodeSyncInt(it)) }
         loadIosSaturation()?.let { put(iosSaturationKey, encodeSyncInt(it)) }
         loadIosGamma()?.let { put(iosGammaKey, encodeSyncInt(it)) }
-        loadNvidiaRtxSuperResolutionEnabled()?.let { put(nvidiaRtxSuperResolutionEnabledKey, encodeSyncBoolean(it)) }
-        loadNvidiaRtxHdrEnabled()?.let { put(nvidiaRtxHdrEnabledKey, encodeSyncBoolean(it)) }
     })
 
     actual fun replaceFromSyncPayload(incoming: JsonObject) {
-        // Device-local playback keys are neither cleared nor applied (see PlayerSyncLocalKeys).
+        // Device-local playback keys (engine/decoder/renderer/hw/enhancement) are neither cleared nor
+        // applied: a stale remote value must not overwrite the local choice, and a payload omitting a
+        // local key must not wipe it. Everything else keeps the replace (clear-then-apply) semantics.
         val payload = PlayerSyncLocalKeys.stripLocal(incoming)
         preferences?.edit()?.apply {
             PlayerSyncLocalKeys.clearableOnImport(syncKeys).forEach { remove(ProfileScopedKey.of(it)) }
@@ -1827,7 +1843,7 @@ actual object PlayerSettingsStorage {
         payload.decodeSyncString(streamAutoPlayModeKey)?.let(::saveStreamAutoPlayMode)
         payload.decodeSyncString(streamAutoPlaySourceKey)?.let(::saveStreamAutoPlaySource)
         payload.decodeSyncStringSet(streamAutoPlaySelectedAddonsKey)?.let(::saveStreamAutoPlaySelectedAddons)
-        payload.decodeSyncStringSet(streamAutoPlaySelectedPluginsKey)?.let(::saveStreamAutoPlaySelectedAddons)
+        payload.decodeSyncStringSet(streamAutoPlaySelectedPluginsKey)?.let(::saveStreamAutoPlaySelectedPlugins)
         payload.decodeSyncString(streamAutoPlayRegexKey)?.let(::saveStreamAutoPlayRegex)
         payload.decodeSyncInt(streamAutoPlayTimeoutSecondsKey)?.let(::saveStreamAutoPlayTimeoutSeconds)
         payload.decodeSyncBoolean(skipIntroEnabledKey)?.let(::saveSkipIntroEnabled)
@@ -1863,7 +1879,5 @@ actual object PlayerSettingsStorage {
         payload.decodeSyncInt(iosContrastKey)?.let(::saveIosContrast)
         payload.decodeSyncInt(iosSaturationKey)?.let(::saveIosSaturation)
         payload.decodeSyncInt(iosGammaKey)?.let(::saveIosGamma)
-        payload.decodeSyncBoolean(nvidiaRtxSuperResolutionEnabledKey)?.let(::saveNvidiaRtxSuperResolutionEnabled)
-        payload.decodeSyncBoolean(nvidiaRtxHdrEnabledKey)?.let(::saveNvidiaRtxHdrEnabled)
     }
 }

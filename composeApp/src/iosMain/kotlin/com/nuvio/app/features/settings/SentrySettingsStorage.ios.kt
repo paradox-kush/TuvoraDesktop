@@ -3,8 +3,7 @@ package com.nuvio.app.features.settings
 import platform.Foundation.NSUserDefaults
 
 internal actual object SentrySettingsPlatform {
-    actual val crashReportsSupported: Boolean = false
-    actual val usesDesktopCopy: Boolean = false
+    actual val crashReportsSupported: Boolean = true
 }
 
 internal actual object SentrySettingsStorage {

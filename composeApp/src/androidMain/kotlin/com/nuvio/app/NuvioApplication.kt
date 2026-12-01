@@ -6,17 +6,15 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
-import com.nuvio.app.core.analytics.PostHogPrivacy
 import com.nuvio.app.core.contracts.MemoryPortAccess
 import com.nuvio.app.core.contracts.MemoryTier
 import com.nuvio.app.core.contracts.MemoryTierPolicy
 import com.nuvio.app.features.settings.SentrySettingsRepository
 import com.nuvio.app.features.settings.SentrySettingsStorage
-import com.posthog.PostHog
-import com.posthog.PostHogBeforeSend
-import com.posthog.android.PostHogAndroid
-import com.posthog.android.PostHogAndroidConfig
-import com.posthog.logs.PostHogBeforeSendLog
+import com.nuvio.app.core.telemetry.api.DiagArea
+import com.nuvio.app.core.telemetry.api.DiagEntry
+import com.nuvio.app.core.telemetry.api.TelemetryAccess
+import com.nuvio.app.core.telemetry.internal.AndroidTelemetry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,13 +40,32 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        // Unconditional (not consent-gated): a user who turns consent on mid-session and then presses Exit must still
+        // leave a self-exit marker, or the next launch files our own SIGKILL as fatal. Assignment only.
+        AppExitReporter.attachContext(this)
+        // Telemetry v2 FIRST, before DI: the crash handler must exist for a crash during startup. It uses
+        // no coroutines or DI; the SDK is configured later (configurePostHog) once consent is loaded.
+        SentrySettingsStorage.initialize(this)
+        AndroidTelemetry.start(this)
         // Consent must be available before feature registration constructs RecSettingsImpl,
         // including a headless process start with no MainActivity startup tasks.
         initializeAndroidProcessStorage(this)
+        // Feature-contribution bootstrap (once per process — see FeatureWiring.kt). Must run
+        // before anything reads a port — including the memory tier resolved just below.
+        registerFeatureContributions()
+        // Startup journal — application-scoped so it is ready on EVERY process start, including a
+        // headless WorkManager cold start with no Activity (where MainActivity's runStartup never
+        // runs). initialize() is idempotent (just sets the storage dir); decideStartupMode() is
+        // DECISION ONLY (sweeps + advances the one run, decides safe mode) and opens NO UI attempt,
+        // so a worker-only launch cannot inflate the crash-loop counter. The UI-launch attempt is
+        // still opened later, in MainActivity.onCreate (markUiLaunchStarted). Before this fix a
+        // headless IptvRefreshWorker read isSafeMode with the store uninitialised and the mode
+        // undecided → fail-open false, bypassing the safe-mode skip.
+        com.nuvio.app.core.journal.StartupJournalStore.initialize(this)
+        com.nuvio.app.core.journal.StartupJournal.decideStartupMode()
         // Resolve the app-wide memory tier once, before anything sizes a cache from it. The OS's
-        // own words (ActivityManager) feed the neutral policy; null never happens in practice and
-        // falls to the bigger cache, as before. (Desktop's Android target is vestigial — the real
-        // desktop entrypoint is Main.kt, which sets the tier to HIGH.)
+        // own words (ActivityManager.isLowRamDevice / memoryClass) feed the neutral policy; a null
+        // ActivityManager never happens in practice and falls to the bigger cache, as before.
         val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memoryTier = if (activityManager == null) MemoryTier.HIGH
             else MemoryTierPolicy.androidTier(activityManager.isLowRamDevice, activityManager.memoryClass)
@@ -57,48 +74,35 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         SentrySettingsRepository.ensureLoaded()
         val crashReportsEnabled = SentrySettingsRepository.enabled.value
 
-        val config = PostHogAndroidConfig(
-            apiKey = POSTHOG_PROJECT_TOKEN,
-            host = POSTHOG_HOST
-        ).apply {
-            // Capture uncaught exceptions as $exception events (where the app breaks).
-            errorTrackingConfig.autoCapture = true
-            optOut = !crashReportsEnabled
-            captureApplicationLifecycleEvents = false
-            captureScreenViews = false
-            sendFeatureFlagEvent = false
-            preloadFeatureFlags = false
-            surveys = false
-            captureDeepLinks = false
-            sessionReplay = false
-            sessionReplayConfig.screenshot = false
-            sessionReplayConfig.captureLogcat = false
-            tracingHeaders = emptyList()
-            logs.addBeforeSend(PostHogBeforeSendLog { null })
-            addBeforeSend(PostHogBeforeSend { event ->
-                if (PostHogPrivacy.shouldDropEvent(event.event)) null
-                else event.copy(
-                    properties = PostHogPrivacy.sanitize(event.properties.orEmpty()).toMutableMap(),
-                )
-            })
-            // Upload queued events quickly after launch: a crash queued by the previous
-            // run must ship before the user navigates back into whatever crashed
-            // (the default 30s starved uploads during crash-loops).
-            flushIntervalSeconds = 10
-        }
-        PostHogAndroid.setup(this, config)
-        PostHog.register(PostHogPrivacy.GEOIP_DISABLE_PROPERTY, true)
+        // PostHog setup (and the crash handler re-wrap on top of the SDK's) lives in core/telemetry/internal.
+        AndroidTelemetry.configurePostHog(this, crashReportsEnabled)
+        // Breadcrumbs persist locally so AppExitReporter can attribute a process death on the
+        // NEXT launch; their live-event side goes through the sink above and is consent-gated
+        // by the SDK like every other capture.
+        com.nuvio.app.core.analytics.Breadcrumbs.crashWriter =
+            object : com.nuvio.app.core.analytics.Breadcrumbs.CrashWriter {
+                override fun onScreen(name: String) {
+                    AppExitReporter.recordRoute(this@NuvioApplication, name)
+                }
+
+                override fun onPlaybackStarted(kind: String, engine: String, surface: String) {
+                    AppExitReporter.recordPlaybackStarted(this@NuvioApplication, kind, engine, surface)
+                }
+
+                override fun onPlaybackStopped() {
+                    AppExitReporter.recordPlaybackStopped(this@NuvioApplication)
+                }
+            }
         if (crashReportsEnabled) {
-            PostHog.optIn()
             AppExitReporter.reportPendingExits(this)
-        } else {
-            PostHog.optOut()
         }
         analyticsConsentScope.launch {
             SentrySettingsRepository.enabled.collect { enabled ->
-                if (enabled) PostHog.optIn() else PostHog.optOut()
+                AndroidTelemetry.setOptIn(enabled)
             }
         }
+        // A crash record left by the previous run goes out once, off Main, with a deadline.
+        analyticsConsentScope.launch { TelemetryAccess.current().sendPendingCrash() }
     }
 
     override fun onTrimMemory(level: Int) {
@@ -111,6 +115,9 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         ) {
             MemoryPortAccess.current().trimCaches()
         }
+        TelemetryAccess.current().record(
+            DiagEntry(System.currentTimeMillis(), DiagArea.MEMORY, "trim_memory", mapOf("trim_level" to level)),
+        )
         AppExitReporter.recordMemorySnapshot(this, "trim_memory", level)
     }
 }

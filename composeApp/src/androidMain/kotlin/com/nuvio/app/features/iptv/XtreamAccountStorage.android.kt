@@ -62,6 +62,13 @@ internal actual object XtreamAccountStorage {
         preferences?.edit()?.putString("xtream_hub_selection_$profileId", json)?.apply()
     }
 
+    actual fun loadPlaylistSyncStateJson(profileId: Int): String? =
+        preferences?.getString("xtream_sync_state_$profileId", null)
+
+    actual fun savePlaylistSyncStateJson(profileId: Int, json: String) {
+        preferences?.edit()?.putString("xtream_sync_state_$profileId", json)?.apply()
+    }
+
     actual fun loadServerFailoverJson(profileId: Int): String? =
         preferences?.getString("xtream_server_failover_$profileId", null)
 
@@ -77,9 +84,9 @@ internal actual object XtreamAccountStorage {
     }
 
     actual fun loadPinSuggestionsJson(profileId: Int): String? =
-        preferences?.getString("live_pin_suggestions_$profileId", null)
+        preferences?.getString("xtream_pin_suggestions_$profileId", null)
 
     actual fun savePinSuggestionsJson(profileId: Int, json: String) {
-        preferences?.edit()?.putString("live_pin_suggestions_$profileId", json)?.apply()
+        preferences?.edit()?.putString("xtream_pin_suggestions_$profileId", json)?.apply()
     }
 }

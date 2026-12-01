@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.core.diag.LogRedaction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +30,7 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.features.streams.normalizeStreamType
 import com.nuvio.app.features.autosync.AutoSyncMpvCoordinator
 import com.nuvio.app.features.autosync.AutoSyncMpvEngineController
+import com.nuvio.app.features.audiosync.createIosAudioSyncFallback
 import com.nuvio.app.features.autosync.IosAutoSyncMpvPlatform
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
@@ -40,6 +42,7 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_play
 import nuvio.composeapp.generated.resources.player_error_mpv_unavailable
 import org.jetbrains.compose.resources.getString
+import nuvio.composeapp.generated.resources.servers_playback_failed
 import org.jetbrains.compose.resources.stringResource
 
 private const val TAG = "NuvioiOSPlayer"
@@ -50,17 +53,18 @@ actual fun PlatformPlayerSurface(
     sourceUrl: String,
     sourceAudioUrl: String?,
     sourceHeaders: Map<String, String>,
-    // B259: never sent here. This lane plays through libmpv/FFmpeg, which re-sends custom headers on every redirect hop
-    // to any host, so origin-bound credentials (a Stalker portal's Cookie / Bearer) would leak; [sourceHeaders] only.
+    // B259: never sent here. iOS plays through libmpv/FFmpeg, which re-sends custom headers on every redirect hop to
+    // any host, so origin-bound credentials (a Stalker portal's Cookie / Bearer) would leak; [sourceHeaders] only.
     @Suppress("UNUSED_PARAMETER") originBoundHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     isCatchUpPlayback: Boolean,
-    // Accepted for signature parity: this repo ships desktop only; the iOS app's single-use handling
-    // lives in NuvioMobile (LiveLinkReconnectPolicy via NuvioPlayerLinkReconnectBridge).
-    @Suppress("UNUSED_PARAMETER") singleUseLink: Boolean,
+    singleUseLink: Boolean,
     autoSyncMayProbeSource: Boolean,
+    // Accepted for signature parity; iOS renders through the Swift MPVPlayerBridge, which has no
+    // Android SurfaceTexture stage and therefore none of the per-frame fence leak this drives.
+    @Suppress("UNUSED_PARAMETER") playbackSurface: String?,
     useYoutubeChunkedPlayback: Boolean,
     modifier: Modifier,
     playWhenReady: Boolean,
@@ -69,20 +73,79 @@ actual fun PlatformPlayerSurface(
     // Accepted for signature parity; the iOS engine has no local-window start yet.
     @Suppress("UNUSED_PARAMETER") startAtLiveWindowStart: Boolean,
     resizeMode: PlayerResizeMode,
-    // Accepted for signature parity: the iOS player has no manual-zoom stage.
     videoZoom: VideoZoom,
     playbackEngine: AndroidPlaybackEngine?,
     useNativeController: Boolean,
-    playerControlsState: PlayerControlsState,
-    onPlayerControlsAction: (PlayerControlsAction) -> Boolean,
-    onPlayerControlsEvent: (String, Double) -> Boolean,
-    onPlayerControlsScrubChange: (Long) -> Boolean,
-    onPlayerControlsScrubFinished: (Long) -> Boolean,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     onError: (String?) -> Unit,
-    sourceAvailable: Boolean,
+) {
+    // A source on a pinned (self-signed) media server reaches the engine through a verified loopback relay.
+    val relayFailedMessage = stringResource(Res.string.servers_playback_failed)
+    val pinned = com.nuvio.app.features.servers.rememberPinnedPlayback(sourceUrl) { onError(relayFailedMessage) } ?: return
+    // External subtitle files of the same pinned server reach the engine through the same relay.
+    val engineSubtitles = remember(externalSubtitles, pinned) { pinned.rewriteSubtitles(externalSubtitles) }
+    val engineOnControllerReady = remember(onControllerReady, pinned) {
+        if (!pinned.isRelayed) onControllerReady else { controller: PlayerEngineController ->
+            onControllerReady(RelayedSubtitleController(controller, pinned::rewrite))
+        }
+    }
+    PlatformPlayerSurfaceInner(
+        sourceUrl = pinned.url,
+        sourceAudioUrl = sourceAudioUrl,
+        sourceHeaders = sourceHeaders,
+        sourceResponseHeaders = sourceResponseHeaders,
+        externalSubtitles = engineSubtitles,
+        streamType = streamType,
+        isCatchUpPlayback = isCatchUpPlayback,
+        singleUseLink = singleUseLink,
+        autoSyncMayProbeSource = autoSyncMayProbeSource,
+        playbackSurface = playbackSurface,
+        useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
+        modifier = modifier,
+        playWhenReady = playWhenReady,
+        initialPositionMs = initialPositionMs,
+        initialPositionRequestKey = initialPositionRequestKey,
+        resizeMode = resizeMode,
+        videoZoom = videoZoom,
+        playbackEngine = playbackEngine,
+        useNativeController = useNativeController,
+        onInitialPositionHandled = onInitialPositionHandled,
+        onControllerReady = engineOnControllerReady,
+        onSnapshot = onSnapshot,
+        onError = onError,
+    )
+}
+
+@OptIn(ExperimentalForeignApi::class)
+@Composable
+private fun PlatformPlayerSurfaceInner(
+    sourceUrl: String,
+    sourceAudioUrl: String?,
+    sourceHeaders: Map<String, String>,
+    sourceResponseHeaders: Map<String, String>,
+    externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
+    streamType: String?,
+    isCatchUpPlayback: Boolean,
+    singleUseLink: Boolean,
+    autoSyncMayProbeSource: Boolean,
+    // Accepted for signature parity; iOS renders through the Swift MPVPlayerBridge, which has no
+    // Android SurfaceTexture stage and therefore none of the per-frame fence leak this drives.
+    @Suppress("UNUSED_PARAMETER") playbackSurface: String?,
+    useYoutubeChunkedPlayback: Boolean,
+    modifier: Modifier,
+    playWhenReady: Boolean,
+    initialPositionMs: Long?,
+    initialPositionRequestKey: String?,
+    resizeMode: PlayerResizeMode,
+    videoZoom: VideoZoom,
+    playbackEngine: AndroidPlaybackEngine?,
+    useNativeController: Boolean,
+    onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
+    onControllerReady: (PlayerEngineController) -> Unit,
+    onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
+    onError: (String?) -> Unit,
 ) {
     sanitizePlaybackResponseHeaders(sourceResponseHeaders)
     val latestOnControllerReady = rememberUpdatedState(onControllerReady)
@@ -92,6 +155,9 @@ actual fun PlatformPlayerSurface(
     PlayerSettingsRepository.ensureLoaded()
     val playerSettings by PlayerSettingsRepository.uiState.collectAsStateWithLifecycle()
     val latestPlayerSettings = rememberUpdatedState(playerSettings)
+    val latestInitialPositionMs = rememberUpdatedState(initialPositionMs)
+    val latestInitialPositionRequestKey = rememberUpdatedState(initialPositionRequestKey)
+    val latestOnInitialPositionHandled = rememberUpdatedState(onInitialPositionHandled)
     var subtitleText by remember(sourceUrl) { mutableStateOf("") }
     var subtitleStyle by remember { mutableStateOf(SubtitleStyleState.DEFAULT) }
 
@@ -107,6 +173,7 @@ actual fun PlatformPlayerSurface(
     }
 
     val controller = remember(bridge) {
+        val liveCache = BridgeLiveCache(bridge)
         object : PlayerEngineController, PlayerSystemControlSource {
             override val keepsPlaybackInBackground: Boolean
                 get() = bridge.getKeepsPlaybackInBackground()
@@ -167,8 +234,25 @@ actual fun PlatformPlayerSurface(
                 bridge.setPlaybackSpeed(speed)
             }
 
+            // Live pause / rewind: libmpv's own demuxer cache is the buffer. Writes are queued by the Swift bridge
+            // off the main thread; the window is read from its observed shadow, never from mpv.
+            override val supportsLiveBackBuffer: Boolean get() = liveCache.supported
+
+            override fun setLiveCacheBudget(maxBytes: Long, maxBackBytes: Long, cacheSecs: Long) {
+                liveCache.setBudget(maxBytes, maxBackBytes, cacheSecs)
+            }
+
+            override fun liveSeekWindow(): LiveSeekWindow? = liveCache.window()
+
             override fun setMuted(muted: Boolean) {
                 bridge.setMuted(muted)
+            }
+
+            override fun getStreamInfo(): PlayerStreamInfo = runCatching {
+                decodePlayerStreamInfo(bridge.getStreamInfoJson(), ENGINE_LABEL_LIBMPV)
+            }.getOrElse { error ->
+                Logger.w(TAG, error) { "Failed to read iOS stream info" }
+                PlayerStreamInfo(playerEngine = ENGINE_LABEL_LIBMPV)
             }
 
             override fun getAudioTracks(): List<AudioTrack> {
@@ -201,6 +285,7 @@ actual fun PlatformPlayerSurface(
                             language = trackLanguage,
                             trackId = trackId,
                         ),
+                        formatBadge = subtitleFormatBadgeForCodec(bridge.getSubtitleTrackCodec(i)),
                     )
                 }
                 Logger.d(TAG) { "getSubtitleTracks: found ${tracks.size} tracks" }
@@ -235,12 +320,6 @@ actual fun PlatformPlayerSurface(
                 bridge.applyAudioLanguagePreferences(languages)
             }
 
-            override suspend fun getMediaInfo(): PlayerMediaInfo =
-                mpvMediaInfo { name -> bridge.getProperty(name).ifBlank { null } }
-
-            override suspend fun getChapters(): List<PlayerChapter> =
-                mpvChapters { name -> bridge.getProperty(name).ifBlank { null } }
-
             override fun selectSubtitleTrack(index: Int) {
                 if (index < 0) {
                     bridge.selectSubtitleTrack(-1) // disable
@@ -269,7 +348,7 @@ actual fun PlatformPlayerSurface(
             }
 
             override fun setSubtitleUri(url: String) {
-                Logger.d(TAG) { "setSubtitleUri: $url" }
+                Logger.d(TAG) { "setSubtitleUri: ${LogRedaction.url(url)}" }
                 bridge.setSubtitleUrl(url)
             }
 
@@ -307,8 +386,11 @@ actual fun PlatformPlayerSurface(
                 bridge.setSubtitleDelayMs(delayMs.coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS))
             }
 
-            override fun applySubtitleStyle(style: SubtitleStyleState, useLibass: Boolean) {
-                // iOS renders through mpv/libass already; useLibass is desktop's ComposeMediaPlayer switch.
+            override val supportsAssStyleCustomization = true
+
+            override val rendersAssNatively = true
+
+            override fun applySubtitleStyle(style: SubtitleStyleState) {
                 subtitleStyle = style
                 bridge.applySubtitleStyle(
                     textColor = style.textColor.toMpvColorString(),
@@ -320,6 +402,19 @@ actual fun PlatformPlayerSurface(
                     subPos = style.toMpvSubtitlePosition(),
                     stripSdh = style.stripSdh,
                     styledOverlay = style.usesStyledOverlay,
+                    customizeAss = style.appearance.customizeAss,
+                    assScale = style.assScale,
+                )
+                // UX61/F47: box, outline and side padding from the shared mapping, applied after the
+                // legacy call so background-box (alpha honoured) wins over the bridge's old choice.
+                bridge.setMpvProperties(
+                    SubtitleStyleMpvMapping.properties(
+                        backgroundColorHex = style.backgroundColor.toMpvColorString(),
+                        backgroundAlpha = style.backgroundColor.alpha,
+                        outlineColorHex = style.outlineColor.toMpvColorString(),
+                        outlineSize = if (style.outlineEnabled) style.outlineWidth.toDouble() else 0.0,
+                        sideMarginPercent = style.sideMarginPercent,
+                    ),
                 )
             }
         }
@@ -330,20 +425,31 @@ actual fun PlatformPlayerSurface(
     val latestExternalSubtitles = rememberUpdatedState(externalSubtitles)
     val sanitizedSourceHeaders = remember(sourceHeaders) { sanitizePlaybackHeaders(sourceHeaders) }
     val autoSyncCoordinator = remember(sourceUrl, sanitizedSourceHeaders, coroutineScope, autoSyncMayProbeSource) {
+        val subtitleHeaders: (String) -> Map<String, String> = { subtitleUrl ->
+            latestExternalSubtitles.value
+                .firstOrNull { it.url == subtitleUrl }
+                ?.headers
+                .orEmpty()
+        }
         AutoSyncMpvCoordinator(
             scope = coroutineScope,
             sourceUrl = sourceUrl,
             sourceHeaders = sanitizedSourceHeaders,
-            getSubtitleHeaders = { subtitleUrl ->
-                latestExternalSubtitles.value
-                    .firstOrNull { it.url == subtitleUrl }
-                    ?.headers
-                    .orEmpty()
-            },
+            getSubtitleHeaders = subtitleHeaders,
             getPreferredLanguage = { latestPlayerSettings.value.preferredSubtitleLanguage },
             platform = IosAutoSyncMpvPlatform,
             // AutoSyncSourcePolicy: an own-source / live / catch-up link is never range-probed.
             mayProbeSource = autoSyncMayProbeSource,
+            // Fork: the audio fallback reads the source itself, so it obeys the same single-use gate.
+            audioFallbackFactory = {
+                if (!autoSyncMayProbeSource) null else createIosAudioSyncFallback(
+                    scope = coroutineScope,
+                    bridge = bridge,
+                    sourceUrl = sourceUrl,
+                    sourceHeaders = sanitizedSourceHeaders,
+                    getSubtitleHeaders = subtitleHeaders,
+                )
+            },
         )
     }
     DisposableEffect(autoSyncCoordinator) {
@@ -360,17 +466,35 @@ actual fun PlatformPlayerSurface(
     }
 
     // Load file and set initial state
-    LaunchedEffect(bridge, sourceUrl, sourceAudioUrl, sourceHeaders, externalSubtitles) {
+    LaunchedEffect(bridge, sourceUrl, sourceAudioUrl, sourceHeaders, externalSubtitles, singleUseLink) {
         bridge.applyIosVideoOutputSettings(latestPlayerSettings.value)
         // A replay must NOT reload-to-live-edge on foreground: it would skip the viewer to the
         // end of the recording they were part-way through.
-        bridge.setIsLiveStream(LivePlaybackRejoinPolicy.rejoinsLiveEdge(streamType, isCatchUpPlayback))
+        val isLive = LivePlaybackRejoinPolicy.rejoinsLiveEdge(streamType, isCatchUpPlayback)
+        bridge.setIsLiveStream(isLive)
+        // F13: the user's live buffer length (cache cap + rebuffer cushion); null = mpv defaults.
+        LiveBufferPolicy.planFor(
+            seconds = latestPlayerSettings.value.liveBufferSeconds,
+            isLive = normalizeStreamType(streamType) == "live",
+            isCatchUp = isCatchUpPlayback,
+        )?.let { plan -> bridge.setMpvProperties(LiveBufferPolicy.mpvProperties(plan)) }
+        // The resume rides the load (mpv `start=`), not a post-load seek mpv can reject (B59b).
+        val startOption = MpvStartPosition.loadOption(latestInitialPositionMs.value, isLive)
+        // A spent-after-first-open link (Stalker create_link) opens with reconnect=0; every other
+        // source re-states the reconnect default, so nothing leaks from the previous load.
+        bridge.applyStreamLavfOptions(
+            LiveLinkReconnectPolicy.mpvStreamLavfOptions(LiveLinkReconnectPolicy.modeFor(singleUseLink)),
+        )
         bridge.loadFileWithAudio(
             videoUrl = sourceUrl,
             audioUrl = sourceAudioUrl,
             headersJson = encodePlaybackHeadersForBridge(sourceHeaders),
             subtitlesJson = encodeExternalSubtitlesForBridge(externalSubtitles),
+            startOption = startOption,
         )
+        if (startOption != null) {
+            latestInitialPositionRequestKey.value?.let { key -> latestOnInitialPositionHandled.value(key, true) }
+        }
         if (playWhenReady) {
             bridge.play()
         } else {
@@ -390,9 +514,13 @@ actual fun PlatformPlayerSurface(
                 PlayerResizeMode.Fit -> 0
                 PlayerResizeMode.Fill -> 1
                 PlayerResizeMode.Zoom -> 2
-                PlayerResizeMode.Stretch -> 0
             }
         )
+    }
+
+    // F36 manual zoom: video-scale-x/y + video-pan-x/y.
+    LaunchedEffect(bridge, videoZoom) {
+        bridge.setMpvProperties(VideoZoomPolicy.mpvProperties(videoZoom))
     }
 
     LaunchedEffect(bridge, playerSettings) {
@@ -402,7 +530,14 @@ actual fun PlatformPlayerSurface(
     // Polling for snapshots
     LaunchedEffect(bridge) {
         var lastReportedError: String? = null
+        var endedHeld = false
+        // Each failure lands in the flight recorder as closed codes (surface/engine/category/phase), never the text.
+        val failureTrail = PlaybackFailureTrailRecorder(PlaybackFailureTrail.surfaceOf(streamType, isCatchUpPlayback), sourceUrl)
         while (isActive) {
+            // -1 means the track carries no picture; see NuvioPlayerBridge.getVideoFrameTicks.
+            val videoTicks = bridge.getVideoFrameTicks()
+            // Packed 32/32; see NuvioPlayerBridge.getVoFrameStats.
+            val voFrameStats = bridge.getVoFrameStats()
             val snapshot = PlayerPlaybackSnapshot(
                 isLoading = bridge.getIsLoading(),
                 isOpening = bridge.getIsOpening(),
@@ -412,22 +547,42 @@ actual fun PlatformPlayerSurface(
                 positionMs = bridge.getPositionMs(),
                 bufferedPositionMs = bridge.getBufferedMs(),
                 playbackSpeed = bridge.getPlaybackSpeed(),
+                videoProgressTicks = videoTicks.coerceAtLeast(0L),
+                hasVideoTrack = videoTicks >= 0L,
+                voDroppedFrameCount = voFrameStats ushr 32,
+                voDelayedFrameCount = voFrameStats and 0xFFFF_FFFFL,
+                decodeHealth = bridge.decodeHealthSignals(),
             )
-            latestOnSnapshot.value(snapshot)
+            // The error first, then the snapshot: a failed live open is classified from its text (reason line,
+            // bounded open retry) before its ended snapshot can read as a silent end.
             val errorMessage = bridge.getErrorMessage().ifBlank { null }
             if (errorMessage != lastReportedError) {
                 lastReportedError = errorMessage
-                latestOnError.value(errorMessage)
+                failureTrail.onError(errorMessage, engine = "libmpv")
+                // libmpv's text names the status ("HTTP error 456") but not what it means: add the shared hint.
+                latestOnError.value(errorMessage?.let { withHttpStatusHint(it) })
             }
+            // libmpv flags the end just before its error text: give the text one poll to land first.
+            if (EngineEndedReportPolicy.holdEnded(snapshot.isEnded, errorMessage != null, endedHeld)) {
+                endedHeld = true
+                delay(250L)
+                continue
+            }
+            if (!snapshot.isEnded) endedHeld = false
+            latestOnSnapshot.value(snapshot)
+            failureTrail.onSnapshot(snapshot)
             delay(250L)
         }
     }
 
     // Cleanup
     DisposableEffect(bridge) {
+        // Publish the live bridge so the PiP effects in PlayerPlatformEffects.ios.kt can reach it.
+        IosPictureInPictureBridgeHolder.register(bridge)
         bridge.setSubtitleTextHandler { subtitleText = it }
         onDispose {
             bridge.setSubtitleTextHandler(null)
+            IosPictureInPictureBridgeHolder.unregister(bridge)
             bridge.destroy()
         }
     }

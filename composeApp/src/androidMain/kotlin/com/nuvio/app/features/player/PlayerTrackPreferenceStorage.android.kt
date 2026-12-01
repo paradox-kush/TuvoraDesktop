@@ -12,13 +12,18 @@ internal actual object PlayerTrackPreferenceStorage {
     private const val subtitleTrackIdKey = "subtitle_track_id"
     private const val addonSubtitleIdKey = "addon_subtitle_id"
     private const val addonSubtitleUrlKey = "addon_subtitle_url"
-    private const val addonSubtitleItemIdKey = "addon_subtitle_item_id"
     private const val addonSubtitleAddonNameKey = "addon_subtitle_addon_name"
     private const val audioLanguageKey = "audio_language"
     private const val audioNameKey = "audio_name"
     private const val audioTrackIdKey = "audio_track_id"
     private const val subtitleIsForcedKey = "subtitle_is_forced"
     private const val subtitleDelayMsKey = "subtitle_delay_ms"
+    // F37/F36 per-series picture memory (PlayerPreferencePolicy).
+    private const val resizeModeKey = "resize_mode"
+    private const val zoomScaleXKey = "zoom_scale_x"
+    private const val zoomScaleYKey = "zoom_scale_y"
+    private const val zoomPanXKey = "zoom_pan_x"
+    private const val zoomPanYKey = "zoom_pan_y"
     private const val audioDelayMsKey = "audio_delay_ms"
 
     private var preferences: SharedPreferences? = null
@@ -36,12 +41,16 @@ internal actual object PlayerTrackPreferenceStorage {
             subtitleTrackId = loadString(subtitleTrackIdKey, id),
             addonSubtitleId = loadString(addonSubtitleIdKey, id),
             addonSubtitleUrl = loadString(addonSubtitleUrlKey, id),
-            addonSubtitleItemId = loadString(addonSubtitleItemIdKey, id),
             addonSubtitleAddonName = loadString(addonSubtitleAddonNameKey, id),
             audioLanguage = loadString(audioLanguageKey, id),
             audioName = loadString(audioNameKey, id),
             audioTrackId = loadString(audioTrackIdKey, id),
             subtitleIsForced = loadBoolean(subtitleIsForcedKey, id),
+            resizeMode = loadString(resizeModeKey, id),
+            zoomScaleX = loadString(zoomScaleXKey, id)?.toFloatOrNull(),
+            zoomScaleY = loadString(zoomScaleYKey, id)?.toFloatOrNull(),
+            zoomPanX = loadString(zoomPanXKey, id)?.toFloatOrNull(),
+            zoomPanY = loadString(zoomPanYKey, id)?.toFloatOrNull(),
         )
         return preference.takeIf {
             listOf(
@@ -51,12 +60,13 @@ internal actual object PlayerTrackPreferenceStorage {
                 it.subtitleTrackId,
                 it.addonSubtitleId,
                 it.addonSubtitleUrl,
-                it.addonSubtitleItemId,
                 it.addonSubtitleAddonName,
                 it.audioLanguage,
                 it.audioName,
                 it.audioTrackId,
-            ).any { value -> !value.isNullOrBlank() } || it.subtitleIsForced != null
+                it.resizeMode,
+            ).any { value -> !value.isNullOrBlank() } || it.subtitleIsForced != null ||
+                it.zoomScaleX != null || it.zoomScaleY != null || it.zoomPanX != null || it.zoomPanY != null
         }
     }
 
@@ -69,12 +79,16 @@ internal actual object PlayerTrackPreferenceStorage {
             putOptionalString(subtitleTrackIdKey, id, preference.subtitleTrackId)
             putOptionalString(addonSubtitleIdKey, id, preference.addonSubtitleId)
             putOptionalString(addonSubtitleUrlKey, id, preference.addonSubtitleUrl)
-            putOptionalString(addonSubtitleItemIdKey, id, preference.addonSubtitleItemId)
             putOptionalString(addonSubtitleAddonNameKey, id, preference.addonSubtitleAddonName)
             putOptionalString(audioLanguageKey, id, preference.audioLanguage)
             putOptionalString(audioNameKey, id, preference.audioName)
             putOptionalString(audioTrackIdKey, id, preference.audioTrackId)
             putOptionalBoolean(subtitleIsForcedKey, id, preference.subtitleIsForced)
+            putOptionalString(resizeModeKey, id, preference.resizeMode)
+            putOptionalString(zoomScaleXKey, id, preference.zoomScaleX?.toString())
+            putOptionalString(zoomScaleYKey, id, preference.zoomScaleY?.toString())
+            putOptionalString(zoomPanXKey, id, preference.zoomPanX?.toString())
+            putOptionalString(zoomPanYKey, id, preference.zoomPanY?.toString())
         }?.apply()
     }
 

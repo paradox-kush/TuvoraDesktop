@@ -9,11 +9,13 @@ import platform.UIKit.UIViewController
 interface NuvioPlayerBridge {
     fun createPlayerViewController(): UIViewController
     fun loadFile(url: String)
+    // startOption: mpv per-file `start=` (see MpvStartPosition) or null. Hand-mirrored in Swift.
     fun loadFileWithAudio(
         videoUrl: String,
         audioUrl: String?,
         headersJson: String?,
-        subtitlesJson: String? = null
+        subtitlesJson: String?,
+        startOption: String?,
     )
     fun play()
     fun pause()
@@ -26,6 +28,13 @@ interface NuvioPlayerBridge {
     fun restartFromBeginning()
     // Live streams must rejoin the live edge (reload) on foreground instead of unpausing.
     fun setIsLiveStream(isLive: Boolean)
+    // Picture-in-Picture. Hand-mirrored against MPVPlayerBridgeImpl in Swift — Gradle cannot check
+    // these signatures, so a rename on either side fails at runtime, not build time.
+    fun isPictureInPictureSupported(): Boolean
+    fun isPictureInPictureActive(): Boolean
+    fun startPictureInPicture()
+    fun stopPictureInPicture()
+    fun setPictureInPictureEnabled(enabled: Boolean)
     fun updateNowPlayingMetadata(
         title: String,
         subtitle: String?,
@@ -88,8 +97,10 @@ interface NuvioPlayerBridge {
         subPos: Int,
         stripSdh: Boolean,
         styledOverlay: Boolean,
-        customizeAss: Boolean,
-        assScale: Double,
+        // Defaults keep a caller that has no ASS/SSA style (Apple TV's TvPlayerSession before its ASS
+        // style work) on the pre-merge behaviour: ASS tracks are drawn as authored, unscaled.
+        customizeAss: Boolean = false,
+        assScale: Double = 1.0,
     )
     fun getIsLoading(): Boolean
     /** mpv has not loaded the current file yet. */
@@ -101,13 +112,145 @@ interface NuvioPlayerBridge {
     fun getBufferedMs(): Long
     fun getPlaybackSpeed(): Float
     fun getErrorMessage(): String
-    fun getProperty(name: String): String
+
+    /**
+     * Evidence that the video output is alive, for live-freeze detection: a counter that only
+     * moves while mpv reports frames coming out of the filter chain. Audio cannot advance it,
+     * which is the whole point — a frozen picture with playing audio keeps the playhead moving
+     * and is otherwise indistinguishable from healthy playback.
+     *
+     * Returns **-1 when the track has no video at all** (IPTV radio stations), so the caller can
+     * tell "no picture expected" from "picture stopped". One method rather than a counter plus a
+     * has-video flag, because every method here is a hand-mirrored Swift signature Gradle cannot
+     * check — see the note on [getStreamInfoJson].
+     */
+    fun getVideoFrameTicks(): Long
+
+    /**
+     * mpv's VO-level counters, packed into one call because every method here is a
+     * hand-mirrored Swift signature Gradle cannot check — the [getVideoFrameTicks] precedent.
+     * `estimated-vf-fps` (which feeds the ticks) measures the filter chain, i.e. decoding;
+     * mpv has no true presented-frames property, so these are the closest VO-level signals
+     * to "the picture reached the screen".
+     *
+     * High 32 bits: `frame-drop-count` (frames the VO dropped). Low 32 bits:
+     * `vo-delayed-frame-count` (mpv's delayed-vsync estimate). Both clamped non-negative on
+     * the Swift side, so the packed value is never negative.
+     */
+    fun getVoFrameStats(): Long
+
+    /**
+     * Stream facts for the info overlay, as one JSON object matching
+     * `PlayerStreamInfoPayload`. A single call rather than a getter per field: this bridge
+     * is hand-mirrored in Swift and Gradle only compiles the Kotlin side, so every extra
+     * method is a mismatch Gradle cannot catch. Returns `""` when nothing is playing.
+     */
+    fun getStreamInfoJson(): String
     fun destroy()
 }
 
 fun interface SubtitleTextHandler {
     fun onTextChanged(text: String)
 }
+
+/**
+ * Optional capability of an mpv-backed [NuvioPlayerBridge]: set mpv properties by name, as strings
+ * (`names[i]` = `values[i]`). One generic call instead of a method per feature, because bridges are
+ * hand-mirrored in Swift and Gradle cannot check them: the shared policies ([VideoZoomPolicy],
+ * [SubtitleStyleMpvMapping]) choose names and values, the bridge only applies them, and a name an
+ * older mpv lacks fails alone.
+ *
+ * A separate interface (checked with `as?`), not a [NuvioPlayerBridge] member, so a bridge that has
+ * not adopted it yet — the Apple TV app's MPV and AVPlayer bridges — keeps compiling and simply goes
+ * without manual zoom and the box fix until it conforms.
+ */
+interface NuvioPlayerPropertyBridge {
+    fun setMpvStringProperties(names: List<String>, values: List<String>)
+}
+
+internal fun NuvioPlayerBridge.setMpvProperties(properties: List<Pair<String, String>>) {
+    (this as? NuvioPlayerPropertyBridge)
+        ?.setMpvStringProperties(properties.map { it.first }, properties.map { it.second })
+}
+
+/**
+ * Optional capability of an mpv-backed [NuvioPlayerBridge]: the `stream-lavf-o` value the NEXT
+ * `loadfile` opens with ([LiveLinkReconnectPolicy]). The bridge stores it and sets it on the mpv
+ * queue right before its `loadfile`, so it holds even when called before the core exists, and its
+ * own reloads (retry, foreground rejoin) reuse it. A separate interface, checked with `as?`, for the
+ * same reason as [NuvioPlayerPropertyBridge]: Swift is hand-mirrored, and a bridge that has not
+ * adopted it (the Apple TV AVPlayer lane) keeps compiling and keeps its own network behaviour.
+ */
+interface NuvioPlayerLinkReconnectBridge {
+    fun setStreamLavfOptions(options: String)
+}
+
+/** True when the bridge took the setting. */
+internal fun NuvioPlayerBridge.applyStreamLavfOptions(options: String): Boolean =
+    (this as? NuvioPlayerLinkReconnectBridge)?.let { it.setStreamLavfOptions(options); true } ?: false
+
+/**
+ * Optional capability of an mpv-backed [NuvioPlayerBridge]: live pause / rewind through mpv's own demuxer cache
+ * (see [BridgeLiveCache]). Hand-mirrored in Swift (iPhone `MPVPlayerBridgeImpl`, Apple TV `MPVPlayerBridgeImpl`),
+ * which Gradle cannot check, so it is one write and one read:
+ *
+ *  - [applyLiveCacheProperties] sets mpv properties (`names[i]` = `values[i]`) on the mpv queue, never Main, and
+ *    starts observing `demuxer-cache-state` with the first call (a node conversion per change, so players that never
+ *    pause pay nothing).
+ *  - [getSeekableRanges] is the observed `seekable-ranges` as `start,end;start,end` in mpv time-pos seconds
+ *    ([MpvLiveCache.parseRanges]); `""` when none. It reads a lock-guarded copy, never mpv.
+ *
+ * A separate interface (checked with `as?`) so a bridge without it - the Apple TV AVPlayer lane, which plays no live -
+ * keeps compiling and reports no back buffer.
+ */
+interface NuvioPlayerLiveCacheBridge {
+    fun applyLiveCacheProperties(names: List<String>, values: List<String>)
+    fun getSeekableRanges(): String
+}
+
+/**
+ * Optional capability of an mpv-backed [NuvioPlayerBridge]: decode-health facts for telemetry
+ * ([com.nuvio.app.core.analytics.DecodeHealthPolicy], reporting only). One text line in the format
+ * [com.nuvio.app.core.analytics.DecodeHealthBridgeWire] parses, read from a lock-guarded copy of observed mpv
+ * properties and ad/ao/vd warning counts, never from mpv itself. Hand-mirrored in Swift (iPhone and Apple TV
+ * `MPVPlayerBridgeImpl`), which Gradle cannot check. A separate interface (checked with `as?`) so a bridge
+ * without it, the Apple TV AVPlayer lane, keeps compiling and simply feeds no decode-health signals.
+ */
+interface NuvioPlayerDecodeHealthBridge {
+    fun getDecodeHealthLine(): String
+
+    /**
+     * The stream's shape in the format [com.nuvio.app.core.analytics.DecodeHealthBridgeWire.parseShape] reads,
+     * from the same lock-guarded copy of observed properties: never a synchronous mpv read, so it is safe on Main
+     * at any moment, including while a stalled demuxer holds mpv's core lock.
+     */
+    fun getDecodeHealthShapeLine(): String
+}
+
+/** The stream shape for decode-health events, from observed copies only; null when the bridge has none yet. */
+internal fun NuvioPlayerBridge.decodeHealthStreamInfo(): PlayerStreamInfo? =
+    (this as? NuvioPlayerDecodeHealthBridge)
+        ?.let { runCatching { it.getDecodeHealthShapeLine() }.getOrNull() }
+        ?.let(com.nuvio.app.core.analytics.DecodeHealthBridgeWire::parseShape)
+        ?.let { shape ->
+            PlayerStreamInfo(
+                videoCodec = StreamCodecNames.display(shape.videoCodec),
+                videoHeight = shape.videoHeight,
+                videoFrameRate = shape.videoFps,
+                audioCodec = StreamCodecNames.display(shape.audioCodec),
+                audioChannelCount = shape.audioChannels,
+                audioSampleRate = shape.audioSampleRate,
+                playerEngine = ENGINE_LABEL_LIBMPV,
+                hdr = shape.hdr,
+                decodeMode = shape.decodeMode,
+            )
+        }
+
+/** The bridge's decode-health signals for this poll, or null when it has none to give. */
+internal fun NuvioPlayerBridge.decodeHealthSignals(): com.nuvio.app.core.analytics.DecodeHealthPolicy.Signals? =
+    (this as? NuvioPlayerDecodeHealthBridge)
+        ?.let { runCatching { it.getDecodeHealthLine() }.getOrNull() }
+        ?.let(com.nuvio.app.core.analytics.DecodeHealthBridgeWire::parse)
 
 /**
  * Registry for the player bridge factory.

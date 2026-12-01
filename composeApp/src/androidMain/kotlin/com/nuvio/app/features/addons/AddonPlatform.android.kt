@@ -3,10 +3,13 @@ package com.nuvio.app.features.addons
 import android.content.Context
 import android.content.SharedPreferences
 import com.nuvio.app.core.diagnostics.SentryNetworkBreadcrumbInterceptor
-import com.nuvio.app.core.network.API_RESPONSE_MAX_BYTES
 import com.nuvio.app.core.network.IPv4FirstDns
+import com.nuvio.app.core.network.NetworkErrorInterceptor
 import com.nuvio.app.core.network.PlaylistDns
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
@@ -146,6 +149,7 @@ private fun buildAddonHttpClient(cache: Cache? = null): OkHttpClient =
         .writeTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
+        .addInterceptor(NetworkErrorInterceptor())
         .addInterceptor(SentryNetworkBreadcrumbInterceptor())
         .proxy(Proxy.NO_PROXY)
         .apply {
@@ -156,6 +160,14 @@ private fun buildAddonHttpClient(cache: Cache? = null): OkHttpClient =
         .build()
 
 private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+/**
+ * Whole-call limit for a text request (DNS + connect + headers + the whole body), matching iOS's
+ * `requestTimeoutMillis`. The client's read timeout only fires after 60 s of SILENCE, so a provider that
+ * trickles a byte now and then held a request — and the screen waiting on it — forever. Set per call, never
+ * on the client: streamed downloads (a 190 MB M3U, an XMLTV guide) legitimately run longer.
+ */
+internal var textRequestCallTimeoutMs = 60_000L   // a test shortens it
 
 private data class LimitedReadResult(
     val bytes: ByteArray,
@@ -263,6 +275,29 @@ private fun responseTooLarge(declaredLength: Long): ResponseTooLargeException {
 private fun clientForDns(dnsProvider: String?): OkHttpClient =
     runCatching { PlaylistDns.clientFor(dnsProvider, AddonHttpClientProvider.get()) }.getOrNull() ?: AddonHttpClientProvider.get()
 
+/**
+ * [clientForDns] with the failover attempt's CONNECT timeout (Step 0.3b) when this request runs inside
+ * a backup-server race: only the connect phase is shortened (read/overall timeouts keep their values),
+ * and `newBuilder()` shares the pool/dispatcher/DNS/cache, so it costs one small allocation.
+ */
+private suspend fun clientForAttempt(dnsProvider: String?): OkHttpClient {
+    val base = clientForDns(dnsProvider)
+    val connectMs = failoverConnectTimeoutMs() ?: return base
+    return base.newBuilder().connectTimeout(connectMs, TimeUnit.MILLISECONDS).build()
+}
+
+/**
+ * Wires coroutine cancellation to [call]: `Call.cancel()` closes the socket, which is what actually
+ * unblocks a synchronous `execute()`/read (a blocking okio call never observes coroutine
+ * cancellation). `onCancelling = true` fires as soon as the job is cancelled — BEFORE the blocking call
+ * returns; a default `invokeOnCompletion` would only fire after it, i.e. never.
+ */
+@OptIn(InternalCoroutinesApi::class)
+private suspend fun cancelCallWithJob(call: okhttp3.Call) =
+    coroutineContext.job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
+        if (cause != null) call.cancel()
+    }
+
 private suspend fun executeTextRequest(
     method: String,
     url: String,
@@ -287,15 +322,30 @@ private suspend fun executeTextRequest(
         builder.method(normalizedMethod, null)
     }.build()
 
-    clientForDns(dnsProvider).newCall(request).execute().use { response ->
-        val payload = readResponseBody(response.body)
-        if (!response.isSuccessful) {
-            throw HttpStatusException(response.code, runBlocking { getString(Res.string.network_request_failed_http, response.code) })
+    val call = clientForAttempt(dnsProvider).newCall(request)
+    call.timeout().timeout(textRequestCallTimeoutMs, TimeUnit.MILLISECONDS)
+    // Step 0.3b: a racing failover attempt that lost must stop NOW — cancel the socket, not just the coroutine.
+    val cancelHook = cancelCallWithJob(call)
+    try {
+        call.execute().use { response ->
+            if (!response.isSuccessful) {
+                // The status is known from the headers alone: no body is read for a failure.
+                throw HttpStatusException(response.code, runBlocking { getString(Res.string.network_request_failed_http, response.code) })
+            }
+            // 2xx headers are in: a racing attempt reports "answered" here (a loser is parked until it
+            // is cancelled), before any body byte is read.
+            signalHttpHeaders()
+            val payload = readResponseBody(response.body)
+            if (payload.isBlank()) {
+                throw EmptyResponseBodyException(runBlocking { getString(Res.string.network_empty_response_body) })
+            }
+            payload
         }
-        if (payload.isBlank()) {
-            throw EmptyResponseBodyException(runBlocking { getString(Res.string.network_empty_response_body) })
-        }
-        payload
+    } catch (t: Throwable) {
+        coroutineContext.ensureActive() // a cancel-induced IOException becomes CancellationException
+        throw t
+    } finally {
+        cancelHook.dispose()
     }
 }
 
@@ -382,6 +432,7 @@ actual suspend fun httpRequestRaw(
         }
 
         val call = client.newCall(request)
+        call.timeout().timeout(textRequestCallTimeoutMs, TimeUnit.MILLISECONDS)
         val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
             if (cause is CancellationException) {
                 call.cancel()
@@ -422,6 +473,7 @@ actual suspend fun httpStreamLines(
     userAgent: String?,
     dnsProvider: String?,
     headers: Map<String, String>,
+    maxBytes: Long,
     onLine: (String) -> Unit,
 ): Unit = withContext(Dispatchers.IO) {
     val builder = Request.Builder().url(url).get()
@@ -431,26 +483,44 @@ actual suspend fun httpStreamLines(
     // Accept-Encoding ourselves — so leave it unset. For a URL that returns a raw .gz body
     // (no Content-Encoding header), we sniff the gzip magic bytes and wrap manually.
     val request = builder.build()
-    clientForDns(dnsProvider).newCall(request).execute().use { response ->
-        if (!response.isSuccessful) {
-            throw HttpStatusException(response.code, runBlocking { getString(Res.string.network_request_failed_http, response.code) })
+    // Cancellation must stop the actual blocking read, not merely abandon the coroutine: a synchronous
+    // okio read does not observe coroutine cancellation, so wire it to OkHttp's Call.cancel(), which
+    // closes the socket and unblocks the read. ensureActive() then surfaces it as CancellationException
+    // (rather than the resulting SocketException) so the caller treats it as a cancel, not a failure.
+    val call = clientForAttempt(dnsProvider).newCall(request)
+    // onCancelling=true fires as soon as the job is cancelled — BEFORE the blocking read returns —
+    // which is what unblocks it (a default invokeOnCompletion only fires once the block finishes,
+    // deadlocking against the very read we need to interrupt).
+    val cancelHook = cancelCallWithJob(call)
+    try {
+        call.execute().use { response ->
+            if (!response.isSuccessful) {
+                throw HttpStatusException(response.code, runBlocking { getString(Res.string.network_request_failed_http, response.code) })
+            }
+            // 2xx headers are in (Step 0.3b): a racing attempt reports "answered" before any body byte is read.
+            signalHttpHeaders()
+            val body = response.body ?: return@use
+            val rawSource = body.source()
+            val encoding = response.header("Content-Encoding")?.lowercase()
+            // Peek the first two bytes for the gzip magic (0x1f 0x8b) — only when OkHttp didn't
+            // already decode (encoding is null because the server sent a bare .gz file).
+            val looksGzipped = encoding == null && runCatching {
+                rawSource.request(2)
+                rawSource.buffer.size >= 2 &&
+                    rawSource.buffer[0] == 0x1f.toByte() && rawSource.buffer[1] == 0x8b.toByte()
+            }.getOrDefault(false)
+            val source: okio.BufferedSource = if (looksGzipped) {
+                GzipSource(rawSource).buffer()
+            } else {
+                rawSource
+            }
+            streamBoundedLines(source, onLine, maxBytes)
         }
-        val body = response.body ?: return@use
-        val rawSource = body.source()
-        val encoding = response.header("Content-Encoding")?.lowercase()
-        // Peek the first two bytes for the gzip magic (0x1f 0x8b) — only when OkHttp didn't
-        // already decode (encoding is null because the server sent a bare .gz file).
-        val looksGzipped = encoding == null && runCatching {
-            rawSource.request(2)
-            rawSource.buffer.size >= 2 &&
-                rawSource.buffer[0] == 0x1f.toByte() && rawSource.buffer[1] == 0x8b.toByte()
-        }.getOrDefault(false)
-        val source: okio.BufferedSource = if (looksGzipped) {
-            GzipSource(rawSource).buffer()
-        } else {
-            rawSource
-        }
-        streamBoundedLines(source, onLine)
+    } catch (t: Throwable) {
+        coroutineContext.ensureActive() // a cancel-induced read failure becomes CancellationException
+        throw t
+    } finally {
+        cancelHook.dispose()
     }
 }
 
@@ -472,20 +542,26 @@ private const val MAX_LINE_BYTES = 1L * 1024 * 1024
  * Safe for both consumers: M3U lines are far below the cap so they still arrive whole, and the
  * XMLTV tokenizer explicitly accepts chunk boundaries falling anywhere, even mid-tag.
  */
-internal fun streamBoundedLines(source: okio.BufferedSource, onLine: (String) -> Unit) {
+internal fun streamBoundedLines(source: okio.BufferedSource, onLine: (String) -> Unit, maxBytes: Long = Long.MAX_VALUE) {
+    var consumed = 0L
     while (true) {
-        val newline = source.indexOf('\n'.code.toByte(), 0L, MAX_LINE_BYTES)
+        // [maxBytes] (the M3U validation probe reads ~1 KB and stops): the search window never reaches past it.
+        val window = minOf(MAX_LINE_BYTES, maxBytes - consumed)
+        if (window <= 0L) return
+        val newline = source.indexOf('\n'.code.toByte(), 0L, window)
         if (newline != -1L) {
             val line = source.readUtf8(newline)
             source.skip(1)                      // drop the '\n'
+            consumed += newline + 1
             onLine(line.removeSuffix("\r"))
             continue
         }
         if (!source.request(1)) return          // EOF
-        // No newline within the cap: emit what we have, cut on a character boundary so a
+        // No newline within the window: emit what we have, cut on a character boundary so a
         // multi-byte glyph is never split across two chunks.
-        val cut = utf8SafeCut(source.buffer, MAX_LINE_BYTES)
+        val cut = utf8SafeCut(source.buffer, window)
         if (cut <= 0L) return
+        consumed += cut
         onLine(source.readUtf8(cut))
     }
 }
