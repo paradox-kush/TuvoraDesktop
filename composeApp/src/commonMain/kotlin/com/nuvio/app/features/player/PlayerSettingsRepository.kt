@@ -39,7 +39,6 @@ data class PlayerSettingsUiState(
     val showPlayerLoadingStatus: Boolean = true,
     val pauseOverlayEnabled: Boolean = true,
     val showParentalGuide: Boolean = true,
-    val showStreamInfo: Boolean = true,
     val resizeMode: PlayerResizeMode = PlayerResizeMode.Fit,
     /**
      * F37 "Remember my player preferences": per-series memory of tracks, subtitles on/off, aspect and
@@ -167,7 +166,6 @@ object PlayerSettingsRepository {
     private var showPlayerLoadingStatus = true
     private var pauseOverlayEnabled = true
     private var showParentalGuide = true
-    private var showStreamInfo = true
     private var resizeMode = PlayerResizeMode.Fit
     private var rememberPlayerPreferences = PlayerPreferencePolicy.DEFAULT_REMEMBER
     private var liveBufferSeconds = LiveBufferPolicy.AUTO
@@ -276,7 +274,6 @@ object PlayerSettingsRepository {
         showPlayerLoadingStatus = true
         pauseOverlayEnabled = true
         showParentalGuide = true
-        showStreamInfo = true
         resizeMode = PlayerResizeMode.Fit
         rememberPlayerPreferences = PlayerPreferencePolicy.DEFAULT_REMEMBER
         liveBufferSeconds = LiveBufferPolicy.AUTO
@@ -379,7 +376,6 @@ object PlayerSettingsRepository {
         showPlayerLoadingStatus = PlayerSettingsStorage.loadShowPlayerLoadingStatus() ?: true
         pauseOverlayEnabled = PlayerSettingsStorage.loadPauseOverlayEnabled() ?: true
         showParentalGuide = PlayerSettingsStorage.loadShowParentalGuide() ?: true
-        showStreamInfo = PlayerSettingsStorage.loadShowStreamInfo() ?: true
         resizeMode = PlayerSettingsStorage.loadResizeMode()
             ?.let { runCatching { PlayerResizeMode.valueOf(it) }.getOrNull() }
             ?: PlayerResizeMode.Fit
@@ -603,14 +599,6 @@ object PlayerSettingsRepository {
         showLoadingOverlay = enabled
         publish()
         PlayerSettingsStorage.saveShowLoadingOverlay(enabled)
-    }
-
-    fun setShowStreamInfo(enabled: Boolean) {
-        ensureLoaded()
-        if (showStreamInfo == enabled) return
-        showStreamInfo = enabled
-        publish()
-        PlayerSettingsStorage.saveShowStreamInfo(enabled)
     }
 
     fun setShowPlayerLoadingStatus(enabled: Boolean) {
@@ -1512,7 +1500,6 @@ object PlayerSettingsRepository {
             showPlayerLoadingStatus = showPlayerLoadingStatus,
             pauseOverlayEnabled = pauseOverlayEnabled,
             showParentalGuide = showParentalGuide,
-            showStreamInfo = showStreamInfo,
             resizeMode = resizeMode,
             rememberPlayerPreferences = rememberPlayerPreferences,
             liveBufferSeconds = liveBufferSeconds,

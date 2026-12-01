@@ -21,7 +21,6 @@ import com.nuvio.app.features.player.PlayerControlSubtitleOptionItem
 import com.nuvio.app.features.player.AudioTrack
 import com.nuvio.app.features.player.ENGINE_LABEL_LIBMPV
 import com.nuvio.app.features.player.PlayerStreamInfo
-import com.nuvio.app.features.player.StreamInfoLine
 import com.nuvio.app.features.player.decodePlayerStreamInfo
 import com.nuvio.app.features.player.ParentalWarning
 import com.nuvio.app.features.player.PlayerControlsAction
@@ -1986,11 +1985,7 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRe
         append(',')
         appendJsonArrayField("parentalWarnings", parentalWarnings) { appendParentalWarningJson(it) }
         append(',')
-        appendJsonArrayField("streamInfoLines", streamInfoLines) { appendStreamInfoLineJson(it) }
-        append(',')
         appendJsonField("showParentalGuide", showParentalGuide)
-        append(',')
-        appendJsonField("showStreamInfo", showStreamInfo)
         append(',')
         appendJsonField("showOpeningOverlay", showOpeningOverlay)
         append(',')
@@ -2394,14 +2389,6 @@ private fun StringBuilder.appendSubtitleCueItemJson(item: PlayerControlSubtitleC
     appendJsonField("timeLabel", item.timeLabel)
     append(',')
     appendJsonField("text", item.text)
-    append('}')
-}
-
-private fun StringBuilder.appendStreamInfoLineJson(item: StreamInfoLine) {
-    append('{')
-    appendJsonField("primary", item.primary)
-    append(',')
-    appendJsonField("secondary", item.secondary.orEmpty())
     append('}')
 }
 

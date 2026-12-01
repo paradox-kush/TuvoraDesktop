@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeContent
@@ -87,9 +86,6 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.core.i18n.localizedEpisodeTitle
 
-/** Space between the top bar's buttons and the stream-info readout beneath them (B105). */
-private val StreamInfoBelowTopBarGap = 8.dp
-
 @Composable
 internal fun PlayerControlsShell(
     title: String,
@@ -111,12 +107,8 @@ internal fun PlayerControlsShell(
     hideDetails: Boolean = false,
     onNextEpisodeClick: (() -> Unit)? = null,
     onInteraction: () -> Unit = {},
-    // Fork: live streams have no finite timeline (LIVE badge instead of a scrubber) and the
-    // stream-info panel (codec/bitrate facts) animates in the header's action slot.
+    // Fork: live streams have no finite timeline (LIVE badge instead of a scrubber).
     isLive: Boolean = false,
-    streamInfoLines: List<StreamInfoLine> = emptyList(),
-    showStreamInfo: Boolean = false,
-    onStreamInfoAnimationComplete: () -> Unit = {},
     showPlaybackControls: Boolean = true,
     onLockToggle: () -> Unit,
     onBack: () -> Unit,
@@ -251,9 +243,6 @@ internal fun PlayerControlsShell(
                     parentalWarnings = parentalWarnings,
                     showParentalGuide = showParentalGuide,
                     onParentalGuideAnimationComplete = onParentalGuideAnimationComplete,
-                    streamInfoLines = streamInfoLines,
-                    showStreamInfo = showStreamInfo,
-                    onStreamInfoAnimationComplete = onStreamInfoAnimationComplete,
                     onLockToggle = onLockToggle,
                     onVideoSettingsClick = onVideoSettingsClick,
                     onOpenInExternalPlayer = onOpenInExternalPlayer,
@@ -291,21 +280,6 @@ internal fun PlayerControlsShell(
                     onAnimationComplete = onParentalGuideAnimationComplete,
                     contentPadding = PaddingValues(horizontal = metrics.horizontalPadding, vertical = metrics.verticalPadding),
                     modifier = Modifier.align(Alignment.TopStart),
-                )
-                // Fork: stream-info panel, trailing edge (the parental guide takes the leading one).
-                // B105: it sits BELOW the toolbar's slot — never over Lock/Back — and keeps that
-                // offset while the toolbar is hidden so it doesn't jump when the controls fade.
-                StreamInfoOverlay(
-                    lines = streamInfoLines,
-                    isVisible = showStreamInfo,
-                    onAnimationComplete = onStreamInfoAnimationComplete,
-                    contentPadding = PaddingValues(
-                        end = metrics.horizontalPadding,
-                        top = metrics.verticalPadding / 4 + PlayerToolbarHeight + StreamInfoBelowTopBarGap,
-                    ),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .windowInsetsPadding(WindowInsets.safeContent.only(WindowInsetsSides.Top)),
                 )
             }
 
@@ -438,9 +412,6 @@ private fun PlayerHeader(
     parentalWarnings: List<ParentalWarning>,
     showParentalGuide: Boolean,
     onParentalGuideAnimationComplete: () -> Unit,
-    streamInfoLines: List<StreamInfoLine>,
-    showStreamInfo: Boolean,
-    onStreamInfoAnimationComplete: () -> Unit,
     onLockToggle: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
     onOpenInExternalPlayer: (() -> Unit)?,
@@ -451,10 +422,8 @@ private fun PlayerHeader(
 ) {
     val typeScale = MaterialTheme.nuvioTypeScale
     val metadataAlpha by animateFloatAsState(
-        targetValue = if (!showParentalGuide && !showStreamInfo && showActions) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = if (!showParentalGuide && !showStreamInfo && showActions) 260 else 160,
-        ),
+        targetValue = if (!showParentalGuide && showActions) 1f else 0f,
+        animationSpec = tween(durationMillis = if (!showParentalGuide && showActions) 260 else 160),
         label = "playerHeaderMetadataAlpha",
     )
     Column(modifier = modifier) {
@@ -534,14 +503,6 @@ private fun PlayerHeader(
                 )
             }
 
-            // B105: actions on top, stream info underneath — they used to share this slot, so the
-            // readout was drawn over Lock/Back. The action row's height stays reserved while the
-            // actions are hidden so the readout doesn't jump when the controls fade.
-            Column(horizontalAlignment = Alignment.End) {
-            Box(
-                modifier = Modifier.heightIn(min = metrics.headerIconSize + 16.dp),
-                contentAlignment = Alignment.TopEnd,
-            ) {
             if (showActions) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -604,15 +565,6 @@ private fun PlayerHeader(
                         contentDescription = stringResource(Res.string.compose_player_close),
                     )
                 }
-            }
-            }
-            // Fork: trailing-edge readout, the mirror of the parental guide on the leading edge.
-            StreamInfoOverlay(
-                lines = streamInfoLines,
-                isVisible = showStreamInfo,
-                onAnimationComplete = onStreamInfoAnimationComplete,
-                contentPadding = PaddingValues(top = StreamInfoBelowTopBarGap),
-            )
             }
         }
     }

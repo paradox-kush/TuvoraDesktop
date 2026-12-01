@@ -993,7 +993,6 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
         visible = PlayerChromeVisibilityPolicy.shellVisible(
             controlsVisible = controlsVisible || folded,
             showParentalGuide = showParentalGuide,
-            showStreamInfo = showStreamInfoOverlay,
             controlsLocked = playerControlsLocked,
             inPictureInPicture = isInPip,
         ) && !(folded && isPanelOpen),
@@ -1127,9 +1126,6 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             parentalWarnings = parentalWarnings,
             showParentalGuide = showParentalGuide,
             onParentalGuideAnimationComplete = { showParentalGuide = false },
-            streamInfoLines = rememberStreamInfoLines(streamInfo),
-            showStreamInfo = showStreamInfoOverlay,
-            onStreamInfoAnimationComplete = { showStreamInfoOverlay = false },
             onScrubChange = { positionMs ->
                 isScrubbingTimeline = true
                 scrubbingPositionMs = positionMs
@@ -1587,9 +1583,6 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
         }
         "parentalGuideComplete" -> {
             showParentalGuide = false
-        }
-        "streamInfoComplete" -> {
-            showStreamInfoOverlay = false
         }
         else -> return handlePartyControlsEvent(type, value)
     }
@@ -2579,7 +2572,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
             showSubmitIntroModal = false
         },
     )
-    StreamInfoPanel(
+    StreamInfoOverlay(
         visible = showStreamInfo,
         addonName = activeProviderName,
         addonLogo = activeAddonLogo,
