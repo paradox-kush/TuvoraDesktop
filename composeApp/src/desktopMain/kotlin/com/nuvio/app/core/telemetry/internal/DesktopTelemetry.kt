@@ -4,6 +4,7 @@ import com.nuvio.app.core.analytics.PostHogPrivacy
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.build.AppVersionConfig
 import com.nuvio.app.core.storage.DesktopStorage
+import com.nuvio.app.core.telemetry.api.TelemetryLabGate
 import com.nuvio.app.features.settings.SentrySettingsRepository
 import com.posthog.PostHog
 import com.posthog.internal.PostHogMemoryPreferences
@@ -95,7 +96,11 @@ internal object DesktopTelemetry {
         started = true
         // Handler first: a failure while the service itself is built is then still seen (and handed on).
         installCrashHandler()
-        TelemetryRuntime.start(DesktopTelemetryHost { gpuName })
+        // QA lab (`TUVORA_QA_LAB=1` in the environment), read before anything can send: the service runs silent and
+        // the SDK is never set up (configurePostHog), so a lab run sends nothing at all — not even the first event.
+        val qaLab = TelemetryLabGate.isLab(System.getenv(TelemetryLabGate.ENV_VAR))
+        if (qaLab) System.err.println(QA_LAB_LINE)
+        TelemetryRuntime.start(DesktopTelemetryHost { gpuName }, qaLab)
         Thread({ gpuName = detectGpuName() }, "TelemetryGpuProbe").apply { isDaemon = true }.start()
     }
 
@@ -113,6 +118,9 @@ internal object DesktopTelemetry {
 
     /** PostHog setup lives here so the SDK is named in one place. Call once consent is loaded. */
     fun configurePostHog(crashReportsEnabled: Boolean, version: String) {
+        // QA lab: no SDK, no install id, no queue scan. Every later SDK call is guarded below or a no-op on an SDK
+        // that was never set up, and the service's host is already silent.
+        if (TelemetryRuntime.qaLab) return
         // The JVM SDK's default preference store is in memory, so its generated id dies with the process. Own the
         // store so the stored install id can be seeded into it before the first event.
         val prefs = PostHogMemoryPreferences().also { sdkPrefs = it }
@@ -139,6 +147,7 @@ internal object DesktopTelemetry {
     }
 
     fun setOptIn(enabled: Boolean) {
+        if (TelemetryRuntime.qaLab) return
         // Turning diagnostics on later is the first moment an opted-out install may get an id.
         if (enabled && installId == null) applyInstallId(create = true)
         if (enabled) PostHog.optIn() else {
@@ -153,6 +162,11 @@ internal object DesktopTelemetry {
      * [shuttingDown] is set; everything else gets a bounded grace period for the async queue.
      */
     fun exitAndFlush(sendHealthNow: () -> Unit = {}, finalize: () -> Unit) {
+        // QA lab: nothing to send or wait for; only the local finalize (ring snapshot) runs.
+        if (TelemetryRuntime.qaLab) {
+            runCatching(finalize)
+            return
+        }
         DesktopExitHook.run(
             sendHealthNow = sendHealthNow,
             finalize = finalize,
@@ -160,6 +174,9 @@ internal object DesktopTelemetry {
             close = { PostHog.close() },
         )
     }
+
+    /** One stderr line so the lab can assert the switch took: the app saw the flag and sends nothing. */
+    private const val QA_LAB_LINE = """TuvoraQa {"ev":"qa_lab","telemetry":"off"}"""
 
     /** How Desktop is installed (same value on every Desktop build; other platforms report their own). */
     private const val INSTALL_SOURCE = "direct"
