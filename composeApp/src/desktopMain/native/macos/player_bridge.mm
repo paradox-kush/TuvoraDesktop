@@ -2333,10 +2333,17 @@ static void nuvioMpvWakeup(void *ctx) {
         mpv_event *event = mpv_wait_event(mpv, 0);
         if (!event || event->event_id == MPV_EVENT_NONE) break;
         switch (event->event_id) {
+            // A failed open (404, refused, bad URL) leaves mpv idle with eof-reached
+            // unavailable, so the polled snapshot never says "ended" — remember why the
+            // file ended so the Kotlin side can fail a live channel's startup at once
+            // (fork), and surface an mpv load error as an event (upstream 43426f683).
             case MPV_EVENT_END_FILE: {
                 const auto *end = static_cast<const mpv_event_end_file *>(event->data);
-                if (end && end->reason == MPV_END_FILE_REASON_ERROR) {
-                    [self sendPlayerEvent:@"mpvEndFileError" value:end->error];
+                if (end) {
+                    _endFileReason.store((int)end->reason);
+                    if (end->reason == MPV_END_FILE_REASON_ERROR) {
+                        [self sendPlayerEvent:@"mpvEndFileError" value:end->error];
+                    }
                 }
                 break;
             }
@@ -2358,17 +2365,9 @@ static void nuvioMpvWakeup(void *ctx) {
                 }
                 break;
             }
-            // A failed open (404, refused, bad URL) leaves mpv idle with eof-reached
-            // unavailable, so the polled snapshot never says "ended" — remember why the
-            // file ended so the Kotlin side can fail a live channel's startup at once.
             case MPV_EVENT_START_FILE:
                 _endFileReason.store(-1);
                 break;
-            case MPV_EVENT_END_FILE: {
-                mpv_event_end_file *end = (mpv_event_end_file *)event->data;
-                if (end) _endFileReason.store((int)end->reason);
-                break;
-            }
             default:
                 break;
         }
