@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.LocalFold
 import com.nuvio.app.features.p2p.P2pStreamingState
+import com.nuvio.app.features.p2p.TorrentErrorRecoveryPolicy
 import com.nuvio.app.features.party.PartyRepository
 import com.nuvio.app.features.p2p.formatP2pMegabytes
 import com.nuvio.app.features.p2p.formatP2pSpeed
@@ -811,6 +812,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         credentialRefreshAttempts = 0
                         credentialRefreshBaselinePositionMs = 0L
                     }
+                    // B296: a torrent restart that plays on for a few seconds re-arms its one retry.
+                    torrentRecovery = TorrentErrorRecoveryPolicy.onProgress(torrentRecovery, snapshot.positionMs)
                     if (!playbackStartRecorded.value && LivePlaybackStartupPolicy.hasStarted(snapshot)) {
                         playbackStartRecorded.value = true
                         TelemetryAccess.current().recordPlayback(
@@ -2339,7 +2342,7 @@ private fun BoxScope.RenderPlaybackOverlays(
             },
             errorMessage = errorMessage,
             onDismissError = { requestBack() },
-            onRetryError = if (vodStartFailed || liveReconnectFailed) {
+            onRetryError = if (vodStartFailed || liveReconnectFailed || torrentErrorFailed) {
                 { retryAfterPlaybackError() }
             } else null,
         )
@@ -2631,7 +2634,12 @@ internal fun PlayerScreenRuntime.sendReportFromNativeErrorPanel() {
 
 /** Retry on the error modal / native error panel: a failed VOD start, or an exhausted live reconnect. */
 internal fun PlayerScreenRuntime.retryAfterPlaybackError() {
-    if (vodStartFailed) {
+    if (torrentErrorFailed) {
+        // The viewer's Retry gets a fresh automatic-restart budget (B296).
+        torrentRecovery = TorrentErrorRecoveryPolicy.onUserRetry()
+        torrentErrorFailed = false
+        restartTorrentStreamAt(torrentRetryResume ?: sourceSwapStart())
+    } else if (vodStartFailed) {
         vodStartFailed = false
         errorMessage = null
         shouldPlay = true
