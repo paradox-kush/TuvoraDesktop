@@ -3,6 +3,7 @@ package com.nuvio.app.features.player.desktop
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntSize
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.contracts.PlaybackTrustHosts
 import com.nuvio.app.core.telemetry.api.PlaybackEngine
 import com.nuvio.app.core.telemetry.api.PlaybackSignal
 import com.nuvio.app.core.telemetry.api.TelemetryAccess
@@ -281,6 +282,8 @@ internal class NativePlayerController(
             alreadyRetried = source.userAgentRetried,
             // Non-null lavf options = a single-use link (LiveLinkReconnectPolicy): never re-opened here.
             singleUseLink = source.streamLavfOptions != null,
+            url = source.sourceUrl,
+            isPanelHost = PlaybackTrustHosts::isPanelHost,
         ) ?: return false
         if (source.fallbackFromHostCache) {
             DesktopPlaybackUserAgent.forgetFallbackUserAgentHost(source.sourceUrl)

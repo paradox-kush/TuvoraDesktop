@@ -12,6 +12,10 @@ internal object DesktopPlaybackUserAgent {
     const val FALLBACK_USER_AGENT = "TuvoraPlayer/1.0"
     private val UA_REJECTION_CODES = setOf(428, 403)
     private const val FALLBACK_UA_HOSTS_MAX = 64
+    private val CREDENTIAL_HEADERS = listOf(
+        "Authorization", "X-Plex-Token", "X-Emby-Token", "X-Emby-Authorization", "X-MediaBrowser-Token",
+        "X-Silo-Device-Id",
+    )
 
     private val fallbackUaHosts: MutableSet<String> =
         Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
@@ -43,9 +47,13 @@ internal object DesktopPlaybackUserAgent {
         isFallbackUserAgentHost(url) && isBrowserUserAgent(userAgent(headers))
 
     /**
-     * The headers for one re-open with the other User-Agent, or null for no retry. Fork guard: never for a
-     * single-use link (Stalker `create_link`, see LiveLinkReconnectPolicy): its first open spent the token, so a
-     * re-open cannot succeed and only adds a request on the provider; the app's own bounded re-mint handles it.
+     * The headers for one re-open with the other User-Agent, or null for no retry. Fork guard (same rule as TV's
+     * UserAgentFallbackPolicy): the re-open is a second request for the same URL, so it never runs for
+     *  - a single-use link (Stalker `create_link`, see LiveLinkReconnectPolicy): the first open spent the token;
+     *  - an IPTV panel or stream host ([isPanelHost]): a 403 there means expired or over the line's connection limit,
+     *    and a repeat only spends the provider's connection budget;
+     *  - a signed-in media server (the request carries a credential header): a 403 means "not signed in".
+     * Only a plain add-on / CDN stream may retry.
      */
     fun retryHeaders(
         httpStatus: Int?,
@@ -54,8 +62,12 @@ internal object DesktopPlaybackUserAgent {
         fallbackFromHostCache: Boolean,
         alreadyRetried: Boolean,
         singleUseLink: Boolean = false,
+        url: String? = null,
+        isPanelHost: (String) -> Boolean = { false },
     ): Map<String, String>? {
         if (singleUseLink) return null
+        if (url != null && hostOf(url)?.let(isPanelHost) == true) return null
+        if (requestedHeaders.keys.any { key -> CREDENTIAL_HEADERS.any { it.equals(key.trim(), ignoreCase = true) } }) return null
         if (alreadyRetried || httpStatus !in UA_REJECTION_CODES) return null
         if (fallbackFromHostCache) return requestedHeaders
         if (!isBrowserUserAgent(userAgent(sentHeaders))) return null

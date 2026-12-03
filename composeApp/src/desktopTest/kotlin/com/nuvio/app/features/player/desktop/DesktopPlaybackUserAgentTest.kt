@@ -4,6 +4,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -99,5 +100,37 @@ class DesktopPlaybackUserAgentTest {
         }
         val cached = ua.withFallbackUserAgent(requested)
         assertNull(ua.retryHeaders(403, cached, requested, fallbackFromHostCache = true, alreadyRetried = false, singleUseLink = true))
+    }
+
+    /** Same rule as TV's UserAgentFallbackPolicy: an IPTV panel host never gets a second request. */
+    @Test
+    fun neverRetriesAnIptvPanelHost() {
+        val requested = ua.withDefaultUserAgent(emptyMap())
+        val panels: (String) -> Boolean = { it == "panel.example.net" }
+
+        assertNull(
+            ua.retryHeaders(
+                403, requested, requested, fallbackFromHostCache = false, alreadyRetried = false,
+                url = "http://panel.example.net:8080/movie/u/p/1.mkv", isPanelHost = panels,
+            ),
+        )
+        assertNotNull(
+            ua.retryHeaders(
+                403, requested, requested, fallbackFromHostCache = false, alreadyRetried = false,
+                url = "https://cdn.example.com/video.mkv", isPanelHost = panels,
+            ),
+        )
+    }
+
+    /** A signed-in media server's 403 means "not signed in": a second request cannot help. */
+    @Test
+    fun neverRetriesASignedInMediaServer() {
+        listOf("Authorization", "X-Emby-Authorization", "X-Plex-Token").forEach { header ->
+            val requested = ua.withDefaultUserAgent(mapOf(header to "secret"))
+            assertNull(
+                ua.retryHeaders(403, requested, requested, fallbackFromHostCache = false, alreadyRetried = false),
+                header,
+            )
+        }
     }
 }
