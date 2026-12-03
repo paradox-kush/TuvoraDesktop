@@ -15,9 +15,9 @@ class ThemeAccessTest {
     }
 
     @Test
-    fun unavailableSupporterThemeFallsBackToWhite() {
+    fun unavailableSupporterThemeFallsBackToMarigold() {
         assertEquals(
-            AppTheme.WHITE,
+            AppTheme.MARIGOLD,
             resolveAppTheme(AppTheme.JADE, CosmeticEntitlements.None),
         )
     }
@@ -39,7 +39,17 @@ class ThemeAccessTest {
 
         assertEquals(AppTheme.CUSTOM, themes.first())
         assertEquals(AppTheme.CUSTOM, resolveAppTheme(AppTheme.CUSTOM, CosmeticEntitlements.None))
-        assertEquals(AppTheme.WHITE, resolveAppTheme(null, CosmeticEntitlements.None))
+        assertEquals(AppTheme.MARIGOLD, resolveAppTheme(null, CosmeticEntitlements.None))
+    }
+
+    @Test
+    fun marigoldIsTheForkDefaultAndLeadsTheStandardThemes() {
+        // Same order as the phone picker and TV: the fork's Marigold first among the standard themes, White still offered.
+        assertEquals(AppTheme.MARIGOLD, DefaultAppTheme)
+        val themes = availableAppThemes(CosmeticEntitlements.None)
+        assertEquals(listOf(AppTheme.CUSTOM, AppTheme.MARIGOLD), themes.take(2))
+        assertTrue(AppTheme.WHITE in themes)
+        assertEquals(AppTheme.WHITE, resolveAppTheme(AppTheme.WHITE, CosmeticEntitlements.None))
     }
 
     @Test
@@ -75,7 +85,7 @@ class ThemeAccessTest {
             CosmeticEntitlements(setOf(CosmeticEntitlement.GOLD_THEME)),
         )
 
-        assertEquals(listOf(AppTheme.GOLD, AppTheme.CUSTOM, AppTheme.WHITE), themes.take(3))
+        assertEquals(listOf(AppTheme.GOLD, AppTheme.CUSTOM, AppTheme.MARIGOLD), themes.take(3))
         assertEquals(themes.size, themes.distinct().size)
     }
 }
