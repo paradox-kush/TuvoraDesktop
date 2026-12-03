@@ -45,4 +45,8 @@ internal expect object XtreamAccountStorage {
      *  by design: never part of the account sync payload and never sent anywhere. */
     fun loadPinSuggestionsJson(profileId: Int): String?
     fun savePinSuggestionsJson(profileId: Int, json: String)
+    /** F61 live-channel quality badges (JSON list of StoredStreamQuality). DEVICE-wide, not per profile: a
+     *  stream's resolution is a fact about the stream, and the cache is never synced or reported. */
+    fun loadStreamQualityJson(): String?
+    fun saveStreamQualityJson(json: String)
 }

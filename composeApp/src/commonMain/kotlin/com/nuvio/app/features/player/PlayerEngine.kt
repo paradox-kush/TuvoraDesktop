@@ -359,6 +359,12 @@ data class PlayerControlsState(
     val liveRewindActive: Boolean = false,
     val liveRewindStartMs: Long = 0L,
     val liveRewindEndMs: Long = 0L,
+    /** F58: false hides the native Speed button (the live edge — LivePlaybackSpeedPolicy). */
+    val speedAvailable: Boolean = true,
+    /** F4a: the engine can shift audio; the native Audio panel then shows its Audio Delay row. */
+    val audioDelayAvailable: Boolean = false,
+    val audioDelayMs: Int = 0,
+    val audioDelayLabel: String = "Audio Delay",
     val bufferedPositionMs: Long = 0L,
     val sourceIsLoading: Boolean = false,
     val sourceFilters: List<PlayerControlFilterItem> = emptyList(),

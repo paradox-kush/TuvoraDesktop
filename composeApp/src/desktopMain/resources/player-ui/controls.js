@@ -97,6 +97,14 @@ const speedOptionList = document.getElementById("speedOptionList");
 const speedPanelTitle = document.getElementById("speedPanelTitle");
 const audioPanelTitle = document.getElementById("audioPanelTitle");
 const audioTrackList = document.getElementById("audioTrackList");
+// F4a: the audio sync row (shown when the engine can shift audio; a live channel saves it per channel).
+const audioDelaySection = document.getElementById("audioDelaySection");
+const audioDelayLabel = document.getElementById("audioDelayLabel");
+const audioDelayMinus = document.getElementById("audioDelayMinus");
+const audioDelayValue = document.getElementById("audioDelayValue");
+const audioDelayPlus = document.getElementById("audioDelayPlus");
+const audioDelayReset = document.getElementById("audioDelayReset");
+const AUDIO_DELAY_STEP_MS = 50;
 const subtitleTrackList = document.getElementById("subtitleTrackList");
 const subtitlePanelTitle = document.getElementById("subtitlePanelTitle");
 const subtitleSyncStatus = document.getElementById("subtitleSyncStatus");
@@ -2906,6 +2914,15 @@ const renderChrome = () => {
   setTextContent(episodesLabel, state.episodesLabel || "Episodes");
   setActionButtonLabel("resize", state.resizeModeLabel || "Fit");
   setActionButtonLabel("speed", state.playbackSpeedLabel || "1x");
+  // F58: no Speed button at the live edge (Kotlin sends speedAvailable=false there).
+  const speedButton = document.querySelector('.action[data-command="speed"]');
+  if (speedButton) speedButton.hidden = state.speedAvailable === false;
+  if (audioDelaySection) {
+    audioDelaySection.hidden = state.audioDelayAvailable !== true;
+    setTextContent(audioDelayLabel, state.audioDelayLabel || "Audio Delay");
+    setTextContent(audioDelayValue, formatDelay(state.audioDelayMs));
+    setTextContent(audioDelayReset, state.resetLabel || "Reset");
+  }
   setActionButtonLabel("subtitles", state.subtitlesLabel || "Subs");
   setActionButtonLabel("audio", state.audioLabel || "Audio");
   setActionButtonLabel("sources", state.sourcesLabel || "Sources");
@@ -3395,6 +3412,18 @@ modalElements.forEach(modal => {
   });
 });
 
+audioDelayMinus?.addEventListener("click", event => {
+  event.stopPropagation();
+  send("audioDelayDelta", -AUDIO_DELAY_STEP_MS);
+});
+audioDelayPlus?.addEventListener("click", event => {
+  event.stopPropagation();
+  send("audioDelayDelta", AUDIO_DELAY_STEP_MS);
+});
+audioDelayReset?.addEventListener("click", event => {
+  event.stopPropagation();
+  send("audioDelayReset", 0);
+});
 subtitleDelayMinus.addEventListener("click", event => {
   event.stopPropagation();
   send("subtitleDelayDelta", -100);
