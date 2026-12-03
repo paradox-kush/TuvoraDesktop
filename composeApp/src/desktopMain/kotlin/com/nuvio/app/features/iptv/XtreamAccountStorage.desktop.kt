@@ -77,4 +77,10 @@ internal actual object XtreamAccountStorage {
     actual fun savePinSuggestionsJson(profileId: Int, json: String) {
         store.putString("live_pin_suggestions_$profileId", json)
     }
+
+    actual fun loadStreamQualityJson(): String? = store.getString("live_stream_quality")
+
+    actual fun saveStreamQualityJson(json: String) {
+        store.putString("live_stream_quality", json)
+    }
 }
