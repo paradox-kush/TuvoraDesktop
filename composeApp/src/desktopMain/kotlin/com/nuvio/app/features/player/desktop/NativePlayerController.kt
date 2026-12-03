@@ -246,7 +246,12 @@ internal class NativePlayerController(
         nvidiaRtxHdrEnabled: Boolean = false,
         onError: (String?) -> Unit,
     ) {
-        val requestedHeaders = DesktopPlaybackUserAgent.withDefaultUserAgent(sourceHeaders)
+        val requestedHeaders = DesktopPlaybackUserAgent.openingHeaders(
+            url = sourceUrl,
+            headers = sourceHeaders,
+            iptvSource = !tlsVerify || streamLavfOptions != null,
+            isPanelHost = PlaybackTrustHosts::isPanelHost,
+        )
         val fallbackFromHostCache = DesktopPlaybackUserAgent.usesFallbackForHost(sourceUrl, requestedHeaders)
         val sentHeaders = if (fallbackFromHostCache) {
             DesktopPlaybackUserAgent.withFallbackUserAgent(requestedHeaders)

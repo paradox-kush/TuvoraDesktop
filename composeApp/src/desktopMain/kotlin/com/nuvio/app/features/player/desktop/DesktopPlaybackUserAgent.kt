@@ -43,6 +43,21 @@ internal object DesktopPlaybackUserAgent {
         return updated
     }
 
+    /**
+     * The headers a source opens with. Upstream gives every source with no User-Agent a browser one; fork rule (sync 18,
+     * owner decision): an IPTV source (a panel or stream host, a single-use link, a permissive-TLS panel source) opens
+     * exactly as before, with libmpv's own agent. A WAF flags a client that claims to be a browser but isn't (HTTP 456).
+     */
+    fun openingHeaders(
+        url: String,
+        headers: Map<String, String>,
+        iptvSource: Boolean,
+        isPanelHost: (String) -> Boolean,
+    ): Map<String, String> {
+        if (iptvSource || hostOf(url)?.let(isPanelHost) == true) return headers
+        return withDefaultUserAgent(headers)
+    }
+
     fun usesFallbackForHost(url: String, headers: Map<String, String>): Boolean =
         isFallbackUserAgentHost(url) && isBrowserUserAgent(userAgent(headers))
 

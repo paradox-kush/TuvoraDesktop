@@ -39,11 +39,25 @@ internal fun mpvEndFileErrorMessage(errorCode: Int, logLine: String?): String {
 }
 
 private const val MPV_LOG_LEVEL_WARN = 30
-private val MPV_LOG_URL_REGEX = Regex("https?://\\S+")
+private val MPV_LOG_URL_REGEX = Regex("[a-z][a-z0-9+.-]*://\\S+", RegexOption.IGNORE_CASE)
+private val MPV_LOG_HTTP_STATUS_REGEX = Regex("HTTP error \\d{3}", RegexOption.IGNORE_CASE)
+// Bare host:port and IPv4 tokens (FFmpeg's tcp/http classes print them without a scheme), so no provider host is logged.
+private val MPV_LOG_HOST_PORT_REGEX = Regex("\\b(?:\\d{1,3}(?:\\.\\d{1,3}){3}|[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z][a-z0-9-]*)(?::\\d{2,5})?\\b", RegexOption.IGNORE_CASE)
 
+/**
+ * One mpv warn/error line for the desktop log, with nothing that names a provider: URLs of any scheme and bare
+ * host:port tokens are replaced, and FFmpeg's network modules (which warn with hosts and ports) are logged only for
+ * their "HTTP error NNN" status, the same filter as [com.nuvio.app.features.player.MpvErrorLog].
+ */
 internal fun mpvDiagnosticLogLine(prefix: String, level: Int, text: String): String? {
     if (level > MPV_LOG_LEVEL_WARN) return null
-    val message = text.replace(MPV_LOG_URL_REGEX, "<url>").replace('\n', ' ').replace('\r', ' ').trim().take(300)
+    val module = prefix.trim()
+    val networkModule = com.nuvio.app.features.player.mpvLogPrefixIsHttpModule(prefix, text) ||
+        module.equals("ffmpeg", ignoreCase = true) || module.startsWith("ffmpeg/", ignoreCase = true)
+    if (networkModule && !MPV_LOG_HTTP_STATUS_REGEX.containsMatchIn(text)) return null
+    val message = text.replace(MPV_LOG_URL_REGEX, "<url>")
+        .replace(MPV_LOG_HOST_PORT_REGEX, "<host>")
+        .replace('\n', ' ').replace('\r', ' ').trim().take(300)
     if (message.isEmpty()) return null
     return "mpv_log level=$level prefix=${prefix.trim()} message=$message"
 }

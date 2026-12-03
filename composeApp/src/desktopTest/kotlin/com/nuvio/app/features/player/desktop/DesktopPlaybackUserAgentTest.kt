@@ -133,4 +133,21 @@ class DesktopPlaybackUserAgentTest {
             )
         }
     }
+
+    /** Sync 18 owner rule: an IPTV source opens exactly as before the sync, never claiming to be a browser. */
+    @Test
+    fun iptvSourcesOpenWithoutTheBrowserAgent() {
+        val panels: (String) -> Boolean = { it == "panel.example.net" }
+
+        assertEquals(emptyMap(), ua.openingHeaders("http://panel.example.net/live/u/p/1.ts", emptyMap(), iptvSource = false, isPanelHost = panels))
+        assertEquals(emptyMap(), ua.openingHeaders("http://other.example.net/1.ts", emptyMap(), iptvSource = true, isPanelHost = panels))
+        assertEquals(
+            DesktopPlaybackUserAgent.DEFAULT_USER_AGENT,
+            ua.openingHeaders("https://cdn.example.com/v.mkv", emptyMap(), iptvSource = false, isPanelHost = panels)["User-Agent"],
+        )
+        assertEquals(
+            "VLC/3.0.20",
+            ua.openingHeaders("http://panel.example.net/1.ts", mapOf("User-Agent" to "VLC/3.0.20"), iptvSource = true, isPanelHost = panels)["User-Agent"],
+        )
+    }
 }

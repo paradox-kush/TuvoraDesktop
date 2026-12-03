@@ -24,6 +24,20 @@ class NativePlayerErrorsTest {
         assertNull(mpvDiagnosticLogLine("stream", 30, "\n"))
     }
 
+    /** FFmpeg's network modules warn with bare hosts and tcp:// tokens: none may reach the desktop log. */
+    @Test
+    fun diagnosticLogNeverNamesAProviderHost() {
+        assertNull(mpvDiagnosticLogLine("ffmpeg", 30, "tcp: Connection to tcp://panel.example.net:8080 failed: Connection refused\n"))
+        assertNull(mpvDiagnosticLogLine("ffmpeg/http", 30, "Opening panel.example.net:8080 failed\n"))
+        val line = mpvDiagnosticLogLine("stream", 20, "Failed to open 203.0.113.9:8080 via panel.example.net (rtmp://x.example/y)\n").orEmpty()
+        assertTrue(line.isNotEmpty())
+        listOf("203.0.113.9", "panel.example.net", "x.example").forEach { assertTrue(!line.contains(it), line) }
+        assertEquals(
+            "mpv_log level=30 prefix=cplayer message=mpv 0.39.0 failed",
+            mpvDiagnosticLogLine("cplayer", 30, "mpv 0.39.0 failed\n"),
+        )
+    }
+
     @Test
     fun endFileErrorShowsHttpStatusFromMpvLog() {
         val log = MpvErrorLog()
