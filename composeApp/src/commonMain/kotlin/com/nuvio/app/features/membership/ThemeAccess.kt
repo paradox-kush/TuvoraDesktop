@@ -11,8 +11,14 @@ private val supporterThemes = linkedMapOf(
     AppTheme.GRAPHITE to CosmeticEntitlement.GRAPHITE_THEME,
 )
 
-private val standardThemes = listOf(AppTheme.WHITE) + AppTheme.entries.filterNot {
-    it == AppTheme.WHITE || it == AppTheme.CUSTOM || it in supporterThemes
+/**
+ * The theme used when none is chosen, or the chosen one is locked: Tuvora's Marigold (rebrand 2026-07-01), the same
+ * default as ThemeSettingsRepository. Upstream leads with White; Marigold leads the picker here as on the phone and TV.
+ */
+val DefaultAppTheme: AppTheme = AppTheme.MARIGOLD
+
+private val standardThemes = listOf(DefaultAppTheme) + AppTheme.entries.filterNot {
+    it == DefaultAppTheme || it == AppTheme.CUSTOM || it in supporterThemes
 }
 
 fun availableAppThemes(entitlements: CosmeticEntitlements): List<AppTheme> {
@@ -32,9 +38,9 @@ fun resolveAppTheme(
             .filterValues(entitlements::includes)
             .keys
             .firstOrNull()
-            ?: AppTheme.WHITE
+            ?: DefaultAppTheme
     }
-    return selectedTheme.takeIf { it in availableAppThemes(entitlements) } ?: AppTheme.WHITE
+    return selectedTheme.takeIf { it in availableAppThemes(entitlements) } ?: DefaultAppTheme
 }
 
 fun resolveCustomThemeColors(colors: CustomThemeColors, memberTier: MemberTier?): CustomThemeColors =
