@@ -26,7 +26,6 @@ import com.nuvio.app.core.analytics.LivePlaybackReconnector
 import androidx.compose.ui.layout.onSizeChanged
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
-import com.nuvio.app.core.i18n.localizedByteUnit
 import com.nuvio.app.core.ui.AppPresenceState
 import com.nuvio.app.core.ui.PresenceSnapshot
 import com.nuvio.app.core.ui.nuvio
@@ -336,6 +335,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         autoSyncedLabel = stringResource(Res.string.autosync_label_synced),
         subtitleSyncState = playerControlSubtitleSelection.syncState,
         subtitleSyncStateLabel = playerControlSubtitleSelection.syncStateLabel,
+        subtitleSyncStatusTitle = stringResource(Res.string.autosync_status_title),
         streamInfoLabel = stringResource(Res.string.cd_stream_info),
         streamInfoSections = streamInfoSections,
         title = title,
@@ -365,6 +365,10 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         pauseLabel = stringResource(Res.string.compose_action_pause),
         closeLabel = stringResource(Res.string.compose_player_close),
         mutedLabel = stringResource(Res.string.compose_player_muted),
+        muteLabel = stringResource(Res.string.compose_player_mute),
+        unmuteLabel = stringResource(Res.string.compose_player_unmute),
+        showRemainingTimeLabel = stringResource(Res.string.compose_player_show_remaining_time),
+        showElapsedTimeLabel = stringResource(Res.string.compose_player_show_elapsed_time),
         volumeLevelLabelFormat = stringResource(Res.string.compose_player_volume_level, "%s"),
         lockLabel = stringResource(Res.string.compose_player_lock_controls),
         unlockLabel = stringResource(Res.string.compose_player_unlock_controls),
@@ -406,7 +410,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         p2pConsentBody = stringResource(Res.string.p2p_consent_body),
         p2pConsentEnableLabel = stringResource(Res.string.p2p_consent_enable),
         p2pConsentCancelLabel = stringResource(Res.string.p2p_consent_cancel),
-        speedPanelTitle = stringResource(Res.string.compose_player_playback_speed),
+        speedPanelTitle = stringResource(Res.string.compose_player_speed),
         audioTracksPanelTitle = stringResource(Res.string.compose_player_audio_tracks),
         noAudioTracksLabel = stringResource(Res.string.compose_player_no_audio_tracks_available),
         subtitlesPanelTitle = stringResource(Res.string.compose_player_subtitles),
@@ -2003,10 +2007,10 @@ private fun formatStreamVideoSize(bytes: Long?): String {
     val gib = bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
     val sizeLabel = if (gib >= 1.0) {
         val roundedGiB = kotlin.math.round(gib * 10.0) / 10.0
-        "$roundedGiB ${localizedByteUnit("GB")}"
+        "$roundedGiB ${stringResource(Res.string.unit_bytes_gb)}"
     } else {
         val mib = bytes.toDouble() / (1024.0 * 1024.0)
-        "${kotlin.math.round(mib).toInt()} ${localizedByteUnit("MB")}"
+        "${kotlin.math.round(mib).toInt()} ${stringResource(Res.string.unit_bytes_mb)}"
     }
     return stringResource(Res.string.streams_size, sizeLabel)
 }
@@ -2131,7 +2135,7 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
                 )
 
                 is SubtitleSelectionOption.Addon -> {
-                    val title = languageLabelForCode(option.subtitle.language)
+                    val title = option.subtitle.title ?: languageLabelForCode(option.subtitle.language)
                     PlayerControlSubtitleOptionItem(
                         id = option.id,
                         languageKey = language.key,
@@ -2139,7 +2143,7 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
                         index = visibleAddonSubtitles.indexOf(option.subtitle).coerceAtLeast(0),
                         sourceLabel = option.subtitle.addonName ?: addonLabel,
                         title = title,
-                        metadata = option.subtitle.display.takeIf {
+                        metadata = (option.subtitle.label ?: option.subtitle.display).takeIf {
                             it.isNotBlank() && it != title
                         }.orEmpty(),
                         formatBadge = option.subtitle.formatBadge?.label.orEmpty(),
@@ -2186,7 +2190,10 @@ private fun formatPlayerControlsCueTimestamp(timeMs: Long): String {
 
 @Composable
 private fun PlayerScreenRuntime.buildPlayerControlEpisodeItems(): List<PlayerControlEpisodeItem> {
+    if (playerMetaVideos.isEmpty()) return emptyList()
     val items = mutableListOf<PlayerControlEpisodeItem>()
+    // byVideoId is a computed property that regroups every progress entry, so read it once.
+    val progressByVideoId = watchProgressUiState.byVideoId
     for ((index, video) in playerMetaVideos.withIndex()) {
         if (video.season == null && video.episode == null) continue
         val episodeVideoId = buildPlaybackVideoId(
@@ -2195,7 +2202,7 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeItems(): List<PlayerCon
             episodeNumber = video.episode,
             fallbackVideoId = video.id,
         )
-        val isWatched = watchProgressUiState.byVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
+        val isWatched = progressByVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
             WatchingState.isEpisodeWatched(
                 watchedKeys = watchedUiState.watchedKeys,
                 metaType = parentMetaType,

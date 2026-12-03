@@ -209,6 +209,10 @@ data class PlayerControlsState(
     val pauseLabel: String = "Pause",
     val closeLabel: String = "Close player",
     val mutedLabel: String = "",
+    val muteLabel: String = "Mute",
+    val unmuteLabel: String = "Unmute",
+    val showRemainingTimeLabel: String = "Show remaining time",
+    val showElapsedTimeLabel: String = "Show elapsed time",
     val volumeLevelLabelFormat: String = "",
     val lockLabel: String = "Lock player controls",
     val unlockLabel: String = "Unlock player controls",
@@ -416,6 +420,7 @@ data class PlayerControlsState(
     val autoSyncedLabel: String = "Auto synced",
     val subtitleSyncState: String = "",
     val subtitleSyncStateLabel: String = "",
+    val subtitleSyncStatusTitle: String = "Auto sync status",
     val streamInfoLabel: String = "Stream info",
     val streamInfoSections: List<PlayerControlInfoSection> = emptyList(),
 )
