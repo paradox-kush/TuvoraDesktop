@@ -2765,6 +2765,22 @@ internal fun MainAppContent(
                     .zIndex(19f),
             )
 
+            // F5: guide-programme reminders. Desktop has no OS delivery, so the reminder is a card over every screen.
+            com.nuvio.app.features.notifications.ProgrammeReminderCardHost(
+                onWatch = { contentId ->
+                    val item = com.nuvio.app.core.contracts.LivePlaybackAccess.current().channelInfoFor(contentId)
+                    playLiveXtreamChannel(
+                        contentId = contentId,
+                        name = item?.name ?: "Live TV",
+                        logo = item?.logo ?: item?.poster,
+                        url = item?.streamUrl,
+                    )
+                },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(19f),
+            )
+
             NuvioToastHost(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
