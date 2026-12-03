@@ -158,6 +158,7 @@ fun HomeScreen(
     onContinueWatchingLongPress: ((ContinueWatchingItem) -> Unit)? = null,
     continueWatchingDisintegrationRequest: DisintegrationRequest<String>? = null,
     onFolderClick: ((collectionId: String, folderId: String) -> Unit)? = null,
+    onCollectionClick: ((collectionId: String) -> Unit)? = null,
     onFirstCatalogRendered: (() -> Unit)? = null,
     onOpenSportsTab: () -> Unit = {},
     onPlaySportsChannel: (String) -> Unit = {},
@@ -1437,6 +1438,7 @@ fun HomeScreen(
                                         sectionPadding = homeSectionPadding,
                                         animateGifs = animateCollectionGifs,
                                         onFolderClick = onFolderClick,
+                                        onCollectionClick = onCollectionClick,
                                     )
                                 }
                             }

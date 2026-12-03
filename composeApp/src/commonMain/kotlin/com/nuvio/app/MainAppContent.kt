@@ -2043,6 +2043,18 @@ internal fun MainAppContent(
                                         )
                                     )
                                 },
+                                onCollectionClick = { collectionId ->
+                                    val collectionTitle = CollectionRepository.collections.value
+                                        .firstOrNull { it.id == collectionId }
+                                        ?.title
+                                        .orEmpty()
+                                    navController.navigate(
+                                        CollectionDetailRoute(
+                                            collectionId = collectionId,
+                                            title = collectionTitle.ifBlank { collectionsTitle },
+                                        )
+                                    )
+                                },
                                 onRequestedSettingsPageConsumed = {
                                     requestedSettingsPageName = null
                                     SettingsPageRequest.consume()
@@ -2341,6 +2353,12 @@ internal fun MainAppContent(
                 }
                 entry<CollectionEditorPageRoute> { route ->
                     CollectionEditorPageDestination(
+                        route = route,
+                        navController = navController,
+                    )
+                }
+                entry<CollectionDetailRoute> { route ->
+                    CollectionDestination(
                         route = route,
                         navController = navController,
                     )
