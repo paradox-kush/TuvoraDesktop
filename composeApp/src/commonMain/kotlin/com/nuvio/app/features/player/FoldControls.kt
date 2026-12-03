@@ -126,7 +126,7 @@ internal fun FoldControls(
     onEpisodesClick: (() -> Unit)?,
     onChaptersClick: (() -> Unit)?,
     chapters: List<PlayerChapter>,
-    onSpeedClick: () -> Unit,
+    onSpeedClick: (() -> Unit)?,
     onResizeModeClick: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
     onOpenInExternalPlayer: (() -> Unit)?,
