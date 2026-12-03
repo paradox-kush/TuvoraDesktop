@@ -302,6 +302,17 @@
         <div class="track-panel audio-rail-panel">
           <div class="track-header" id="audioPanelTitle">Audio tracks</div>
           <div class="track-list" id="audioTrackList"></div>
+          <div class="style-section audio-delay-section" id="audioDelaySection" hidden>
+            <span class="style-label" id="audioDelayLabel">Audio Delay</span>
+            <div class="style-control-row">
+              <div class="stepper">
+                <button class="round-step" id="audioDelayMinus" type="button">-</button>
+                <span class="stepper-value" id="audioDelayValue">+0.000s</span>
+                <button class="round-step" id="audioDelayPlus" type="button">+</button>
+              </div>
+              <button class="panel-button" id="audioDelayReset" type="button">Reset</button>
+            </div>
+          </div>
         </div>
       </section>
       <section class="modal-layer player-rail-modal" id="subtitleModal" aria-label="Subtitles" hidden>

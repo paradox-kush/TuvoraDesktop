@@ -32,6 +32,8 @@ import com.nuvio.app.features.player.PlayerMediaInfo
 import com.nuvio.app.features.player.mpvMediaInfo
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import com.nuvio.app.features.player.PlayerResizeMode
+import com.nuvio.app.features.player.AUDIO_DELAY_MAX_MS
+import com.nuvio.app.features.player.AUDIO_DELAY_MIN_MS
 import com.nuvio.app.features.player.SUBTITLE_DELAY_MAX_MS
 import com.nuvio.app.features.player.findPreferredAudioTrackIndex
 import com.nuvio.app.features.player.SUBTITLE_DELAY_MIN_MS
@@ -1462,6 +1464,19 @@ internal class NativePlayerController(
 
     override val supportsAssStyleCustomization = true
 
+    /**
+     * F4a: libmpv's `audio-delay` (seconds, float; positive delays the audio — mpv manual, Audio). Set
+     * through the generic string setter, so an older native library without it degrades to no delay.
+     */
+    override val supportsAudioDelay: Boolean = true
+
+    override fun setAudioDelayMs(delayMs: Int) {
+        val clamped = delayMs.coerceIn(AUDIO_DELAY_MIN_MS, AUDIO_DELAY_MAX_MS)
+        withLiveHandle { current ->
+            NativePlayerBridge.setStringPropertiesSafely(current, listOf("audio-delay" to mpvAudioDelaySeconds(clamped)))
+        }
+    }
+
     override val rendersAssNatively = true
 
     override fun applySubtitleStyle(style: SubtitleStyleState, useLibass: Boolean) {
@@ -1739,6 +1754,14 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRe
         appendJsonField("liveRewindStartMs", liveRewindStartMs)
         append(',')
         appendJsonField("liveRewindEndMs", liveRewindEndMs)
+        append(',')
+        appendJsonField("speedAvailable", speedAvailable)
+        append(',')
+        appendJsonField("audioDelayAvailable", audioDelayAvailable)
+        append(',')
+        appendJsonField("audioDelayMs", audioDelayMs)
+        append(',')
+        appendJsonField("audioDelayLabel", audioDelayLabel)
         append(',')
         appendJsonField("volumeLevel", volumeLevel)
         append(',')

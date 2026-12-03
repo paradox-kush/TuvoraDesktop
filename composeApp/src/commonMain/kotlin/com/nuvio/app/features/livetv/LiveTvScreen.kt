@@ -117,6 +117,10 @@ import com.nuvio.app.features.player.PlayerMediaInfo
 import com.nuvio.app.features.player.rememberStreamInfoSections
 import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.ChannelAudioDelayStore
+import com.nuvio.app.features.player.LivePlaybackSpeedPolicy
+import com.nuvio.app.features.player.formatPlaybackSpeedLabel
+import com.nuvio.app.features.player.rememberAudioOutputKey
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import com.nuvio.app.features.player.PlayerResizeMode
 import com.nuvio.app.features.player.labelRes
@@ -137,6 +141,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.compose_player_audio_delay
 import nuvio.composeapp.generated.resources.cd_stream_info
 import nuvio.composeapp.generated.resources.compose_search_clear
 import nuvio.composeapp.generated.resources.compose_livetv_search_channels_and_shows
@@ -1128,6 +1133,52 @@ fun LiveTvScreen(
     }
     val pauseRewind = LivePauseNativeControls.rewind(pauseState)
 
+    // F58: speed only behind the live edge — a time-shift or a catch-up replay — and back to 1x on the way
+    // to the edge (Go live, a zap, leaving the replay, or a fast speed catching up). LivePlaybackSpeedPolicy.
+    var liveSpeed by remember { mutableStateOf(LivePlaybackSpeedPolicy.NORMAL) }
+    val speedAllowed = LivePlaybackSpeedPolicy.allowsSpeed(isLive = true, isCatchUp = isCatchUp, isTimeShifted = shiftedPause != null)
+    val speedHeadroomMs: Long? = shiftedPause?.behindLiveMs ?: catchUp?.let { session ->
+        LivePlaybackSpeedPolicy.replayHeadroomMs(
+            streamStartMs = session.streamStartMs,
+            windowEndMs = session.windowEndMs,
+            positionMs = snapshot.positionMs,
+            nowMs = TraktPlatformClock.nowEpochMs(),
+            edgeGuardMs = CatchUpPlayback.LIVE_EDGE_GUARD_MS,
+        )
+    }
+    val effectiveSpeed = LivePlaybackSpeedPolicy.effectiveSpeed(liveSpeed, speedAllowed, speedHeadroomMs)
+    LaunchedEffect(controller, effectiveSpeed) {
+        if (effectiveSpeed != liveSpeed) liveSpeed = effectiveSpeed
+        controller?.setPlaybackSpeed(effectiveSpeed)
+    }
+
+    // F4a: the channel's own audio offset, re-applied whenever the channel or the engine changes. A replay
+    // shares its channel's offset (ChannelAudioDelayPolicy).
+    val audioDelayChannelId = catchUp?.contentId ?: currentContentId
+    val audioOutputKey = rememberAudioOutputKey(
+        enabled = PlayerSettingsRepository.uiState.collectAsState().value.rememberAudioDelayPerDevice,
+    )
+    var liveAudioDelayMs by remember { mutableStateOf(0) }
+    LaunchedEffect(audioDelayChannelId, audioOutputKey) {
+        liveAudioDelayMs = ChannelAudioDelayStore.initialDelayMs(audioDelayChannelId, audioOutputKey)
+    }
+    LaunchedEffect(controller, liveAudioDelayMs) {
+        controller?.takeIf { it.supportsAudioDelay }?.setAudioDelayMs(liveAudioDelayMs)
+    }
+    val changeLiveAudioDelay: (Int) -> Unit = { requested ->
+        liveAudioDelayMs = ChannelAudioDelayStore.change(
+            channelId = audioDelayChannelId,
+            delayMs = requested,
+            engineSupportsDelay = controller?.supportsAudioDelay == true,
+        )
+    }
+    val liveNativeControls = LiveNativePlayerExtras(
+        speedAvailable = speedAllowed,
+        speedLabel = formatPlaybackSpeedLabel(effectiveSpeed),
+        audioDelayAvailable = controller?.supportsAudioDelay == true,
+        audioDelayMs = liveAudioDelayMs,
+    )
+
     androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier.fillMaxSize().background(colors.surface),
     ) {
@@ -1353,9 +1404,21 @@ fun LiveTvScreen(
                     // only exit a desktop viewer can see. It does nothing unless this screen
                     // answers the action, which is how Live TV became a room with no door on
                     // macOS/Windows. Inert on Android/iOS: they ignore both parameters.
+                    extras = liveNativeControls,
                     onControlsEvent = { type, value ->
                         if (type == "streamInfo") {
                             scope.launch { streamMediaInfo = controller?.getMediaInfo() ?: PlayerMediaInfo() }
+                            true
+                        } else if (type == "setPlaybackSpeed") {
+                            // F58: the native speed menu, key or hold. At the live edge it is swallowed; behind it the
+                            // effect above applies the speed (and drops it back to 1x on catching up).
+                            if (speedAllowed) liveSpeed = value.toFloat()
+                            true
+                        } else if (type == "audioDelayDelta") {
+                            changeLiveAudioDelay(liveAudioDelayMs + value.toInt())
+                            true
+                        } else if (type == "audioDelayReset") {
+                            changeLiveAudioDelay(0)
                             true
                         } else {
                             runPauseIntent(LivePauseNativeControls.forEvent(type, value, pause.state.value))
@@ -2038,6 +2101,8 @@ private fun LivePlayerSurface(
     startAtLiveWindowStart: Boolean,
     rewind: LivePauseNativeControls.Rewind,
     title: String,
+    /** F58 / F4a: the native bar's Speed button and the Audio panel's delay row. */
+    extras: LiveNativePlayerExtras = LiveNativePlayerExtras(),
     resizeMode: PlayerResizeMode,
     videoZoom: VideoZoom,
     streamInfoLabel: String,
@@ -2060,7 +2125,8 @@ private fun LivePlayerSurface(
     // must mirror that, or it keeps pushing an unchanged `controlsVisible = true` which the engine
     // drops, and the controls never return on mouse movement.
     var nativeControlsVisible by remember { mutableStateOf(true) }
-    val controlsState = remember(title, resizeLabel, isCatchUpPlayback, nativeControlsVisible, rewind, streamInfoLabel, streamInfoSections) {
+    val audioDelayLabel = stringResource(Res.string.compose_player_audio_delay)
+    val controlsState = remember(title, resizeLabel, isCatchUpPlayback, nativeControlsVisible, rewind, streamInfoLabel, streamInfoSections, extras, audioDelayLabel) {
         PlayerControlsState(
             title = title,
             streamInfoLabel = streamInfoLabel,
@@ -2072,6 +2138,13 @@ private fun LivePlayerSurface(
             liveRewindActive = rewind.active,
             liveRewindStartMs = rewind.startMs,
             liveRewindEndMs = rewind.endMs,
+            speedAvailable = extras.speedAvailable,
+            playbackSpeedLabel = extras.speedLabel,
+            // The native hold-to-speed gesture follows the same gate.
+            holdToSpeedEnabled = extras.speedAvailable,
+            audioDelayAvailable = extras.audioDelayAvailable,
+            audioDelayMs = extras.audioDelayMs,
+            audioDelayLabel = audioDelayLabel,
         )
     }
     // Key by url so a channel switch cleanly re-initialises the engine.
@@ -2528,3 +2601,11 @@ private fun ProgrammeSheet(
         }
     }
 }
+
+/** F58 / F4a: what the Live TV screen tells the native control layer beyond the live/rewind bar. */
+internal data class LiveNativePlayerExtras(
+    val speedAvailable: Boolean = false,
+    val speedLabel: String = "1x",
+    val audioDelayAvailable: Boolean = false,
+    val audioDelayMs: Int = 0,
+)
