@@ -7,8 +7,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.contracts.SportsAlertsSettingsSection
+import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.settings.SettingsGroup
 import com.nuvio.app.features.settings.SettingsGroupDivider
@@ -147,17 +146,23 @@ private fun TimeStepperRow(label: String, minute: Int, isTablet: Boolean, onChan
             color = tokens.colors.textPrimary,
             fontWeight = FontWeight.Medium,
         )
-        IconButton(onClick = { onChange(SportsAlertLabels.stepClock(minute, -1)) }) {
-            Icon(Icons.Default.Remove, contentDescription = "Earlier", tint = tokens.colors.textPrimary)
-        }
+        NuvioIconActionButton(
+            icon = Icons.Default.Remove,
+            contentDescription = "Earlier",
+            tint = tokens.colors.textPrimary,
+            onClick = { onChange(SportsAlertLabels.stepClock(minute, -1)) },
+        )
         Text(
             text = SportsAlertLabels.clock(minute),
             style = MaterialTheme.typography.titleMedium,
             color = tokens.colors.textPrimary,
             fontWeight = FontWeight.SemiBold,
         )
-        IconButton(onClick = { onChange(SportsAlertLabels.stepClock(minute, 1)) }) {
-            Icon(Icons.Default.Add, contentDescription = "Later", tint = tokens.colors.textPrimary)
-        }
+        NuvioIconActionButton(
+            icon = Icons.Default.Add,
+            contentDescription = "Later",
+            tint = tokens.colors.textPrimary,
+            onClick = { onChange(SportsAlertLabels.stepClock(minute, 1)) },
+        )
     }
 }
