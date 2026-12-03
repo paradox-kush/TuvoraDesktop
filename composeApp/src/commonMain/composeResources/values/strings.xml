@@ -2719,6 +2719,7 @@
     <string name="home_section_catalogs">Catalogs and collections</string>
     <string name="home_section_catalogs_sub">Their order is set in the list below</string>
     <string name="streams_failed_sources_note">Could not load: %1$s</string>
+    <string name="streams_no_link_sources_note">No links from: %1$s</string>
     <string name="streams_empty_iptv_loading_title">Your playlist is still loading</string>
     <string name="streams_empty_iptv_loading_message">It hasn't finished loading its catalog on this device yet, so this title couldn't be checked. Tap refresh in a minute.</string>
     <string name="streams_empty_series_meta_failed_message">Could not load this series from its source, so its episodes cannot be listed. Check your connection and try again.</string>
