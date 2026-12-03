@@ -9,7 +9,7 @@ internal object DesktopPlaybackUserAgent {
     const val DEFAULT_USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
-    const val FALLBACK_USER_AGENT = "NuvioPlayer/1.0"
+    const val FALLBACK_USER_AGENT = "TuvoraPlayer/1.0"
     private val UA_REJECTION_CODES = setOf(428, 403)
     private const val FALLBACK_UA_HOSTS_MAX = 64
 

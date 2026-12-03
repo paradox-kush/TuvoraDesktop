@@ -36,7 +36,7 @@ class DesktopPlaybackUserAgentTest {
 
         listOf(403, 428).forEach { status ->
             val retry = ua.retryHeaders(status, requested, requested, fallbackFromHostCache = false, alreadyRetried = false)
-            assertEquals(DesktopPlaybackUserAgent.FALLBACK_USER_AGENT, retry?.get("User-Agent"))
+            assertEquals("TuvoraPlayer/1.0", retry?.get("User-Agent"))
             assertEquals("https://example.com/", retry?.get("Referer"))
         }
         assertNull(ua.retryHeaders(403, requested, requested, fallbackFromHostCache = false, alreadyRetried = true))
