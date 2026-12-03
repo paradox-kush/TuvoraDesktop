@@ -336,6 +336,7 @@ object PlayerStreamsRepository {
         val installedAddons = if (isNativeServerRequest) emptyList() else AddonRepository.uiState.value.addons.enabledAddons()
         PlayerSettingsRepository.ensureLoaded()
         val playerSettings = PlayerSettingsRepository.uiState.value
+        val iptvFirst = playerSettings.showIptvSourcesFirst
         val debridSettings = DebridSettingsRepository.snapshot()
         val pluginScrapers = if (AppFeaturePolicy.pluginsEnabled && !isNativeServerRequest) {
             PluginRepository.getEnabledScrapersForType(type)
@@ -350,6 +351,8 @@ object PlayerStreamsRepository {
         // IPTV providers get ALL their streams from this lane, so without it every in-player
         // fetch (next episode, episode switch, source switch) comes back empty for them.
         val xtreamSourceGroups = streamProvider.matchSourceGroups(type)
+        val iptvGroupIds = xtreamSourceGroups.mapTo(mutableSetOf()) { it.sourceId }
+
         // The same targets as the stream screen (upstream); null unless built-in Usenet is supported + ready.
         val usenetSource = if (isNativeServerRequest) null else UsenetStreamSource.create(type, videoId, season, episode, parentMetaId)
 
@@ -453,7 +456,7 @@ object PlayerStreamsRepository {
                 isLoading = true,
             )
         } + serverSources.map { it.loadingGroup() } + listOfNotNull(usenetSource?.loadingGroup()),
-            installedAddonOrder, preferredGroupIds)
+            installedAddonOrder, preferredGroupIds, iptvGroupIds, iptvFirst)
         val isInitiallyLoading = initialGroups.any { it.isLoading }
         stateFlow.value = StreamsUiState(
             groups = initialGroups,
@@ -503,6 +506,8 @@ object PlayerStreamsRepository {
                         },
                         installedOrder = installedAddonOrder,
                         preferredGroupIds = preferredGroupIds,
+                        iptvGroupIds = iptvGroupIds,
+                        iptvFirst = iptvFirst,
                     )
                     val anyLoading = updated.any { it.isLoading }
                     current.copy(
@@ -697,6 +702,8 @@ object PlayerStreamsRepository {
                                 },
                                 installedOrder = installedAddonOrder,
                                 preferredGroupIds = preferredGroupIds,
+                                iptvGroupIds = iptvGroupIds,
+                                iptvFirst = iptvFirst,
                             )
                             val anyLoading = updated.any { it.isLoading }
                             current.copy(
