@@ -354,7 +354,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         pauseOverlayDescription = (activePauseDescription ?: activeStreamSubtitle).orEmpty(),
         resizeModeLabel = stringResource(resizeMode.labelRes),
         playbackSpeedLabel = formatPlaybackSpeedLabel(playbackSnapshot.playbackSpeed),
-        holdToSpeedEnabled = playerSettingsUiState.holdToSpeedEnabled && !partyControls.synced,
+        holdToSpeedEnabled = playerSettingsUiState.holdToSpeedEnabled && !partyControls.synced && liveSpeedAllowed(),
         holdToSpeedValue = playerSettingsUiState.holdToSpeedValue,
         subtitlesLabel = stringResource(Res.string.compose_player_subs),
         audioLabel = stringResource(Res.string.compose_player_audio),
@@ -524,6 +524,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         customSubtitleStylingEnabled = activeSubtitleStyle.appearance.customizeAss,
         subtitleStyle = activeSubtitleStyle,
         subtitleDelayMs = subtitleDelayMs,
+        // F58 / F4a: no speed at the live edge; the audio delay row when the engine can shift audio.
+        speedAvailable = liveSpeedAllowed(),
+        audioDelayAvailable = playerController?.supportsAudioDelay == true,
+        audioDelayMs = audioDelayMs,
+        audioDelayLabel = stringResource(Res.string.compose_player_audio_delay),
         hasSelectedAddonSubtitle = selectedAddonSubtitle != null,
         subtitleAutoSyncCapturedPositionMs = subtitleAutoSyncState.capturedPositionMs ?: -1L,
         subtitleAutoSyncCues = playerControlAutoSyncCues,
@@ -1038,7 +1043,8 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             onSeekBack = { seekBy(-10_000L) },
             onSeekForward = { seekBy(10_000L) },
             onResizeModeClick = { cycleResizeMode() },
-            onSpeedClick = { cyclePlaybackSpeed() },
+            // F58: no speed at the live edge (this player has no live time-shift, and catch-up plays in Live TV).
+            onSpeedClick = if (liveSpeedAllowed()) ({ cyclePlaybackSpeed() }) else null,
             onSubtitleClick = {
                 refreshTracks()
                 showSubtitleModal = true
@@ -1330,6 +1336,8 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
             }
         }
         "setPlaybackSpeed" -> {
+            // F58: at the live edge a native speed key or hold is swallowed, never handed to the engine.
+            if (!liveSpeedAllowed()) return true
             if (!isPartySynced) return false
             selectPlaybackSpeed(value.toFloat())
         }
@@ -1467,6 +1475,9 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
         "subtitleVisibility" -> playerController?.setSubtitleVisible(value != 0.0)
         "subtitleDelayDelta" -> setSubtitleDelay((subtitleDelayMs + value.toInt()).coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS))
         "subtitleDelayReset" -> setSubtitleDelay(0)
+        // F4a: the native Audio panel's delay row (a live channel saves it per channel — setAudioDelay).
+        "audioDelayDelta" -> setAudioDelay(audioDelayMs + value.toInt())
+        "audioDelayReset" -> setAudioDelay(0)
         "subtitleAutoSyncCapture" -> captureSubtitleAutoSyncTime()
         "subtitleAutoSyncReload" -> loadSubtitleAutoSyncCues(force = true)
         "subtitleAutoSyncCue" -> {
