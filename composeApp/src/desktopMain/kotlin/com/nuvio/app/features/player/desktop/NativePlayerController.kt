@@ -1394,13 +1394,16 @@ internal class NativePlayerController(
         val pending = pendingSource ?: return seekTo(0L)
         attach(
             sourceUrl = pending.sourceUrl,
-            sourceHeaders = pending.headerLines.toHeaderMap(),
+            sourceHeaders = pending.requestedHeaders,
             playWhenReady = true,
             initialPositionMs = 0L,
             decoderPriority = pending.decoderPriority,
             nvidiaRtxSuperResolutionEnabled = pending.nvidiaRtxSuperResolutionEnabled,
-            // The re-created player must open the same way: a reconnect of a single-use link stays reconnect=0.
+            // The re-created player must open the same way: a panel source stays unverified, a reconnect of a
+            // single-use link stays reconnect=0.
+            tlsVerify = pending.tlsVerify,
             streamLavfOptions = pending.streamLavfOptions,
+            nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
             onError = pending.onError,
         )
     }
@@ -1414,7 +1417,9 @@ internal class NativePlayerController(
             initialPositionMs = pending.initialPositionMs,
             decoderPriority = pending.decoderPriority,
             nvidiaRtxSuperResolutionEnabled = pending.nvidiaRtxSuperResolutionEnabled,
-            // The re-created player must open the same way: a reconnect of a single-use link stays reconnect=0.
+            // The re-created player must open the same way: a panel source stays unverified, a reconnect of a
+            // single-use link stays reconnect=0.
+            tlsVerify = pending.tlsVerify,
             streamLavfOptions = pending.streamLavfOptions,
             nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
             onError = pending.onError,

@@ -56,4 +56,43 @@ class NativePlayerTlsVerifyTest {
     fun aPanelSourceTellsTheBridgeNotToVerifyBeforeItCreates() {
         assertEquals(listOf("tls:false", "create:https://example.invalid/0.mp4"), attachAndCollect(false).take(2))
     }
+
+    /** Regression: retry() and "start from beginning" re-created a panel source with tls-verify on (the default). */
+    @Test
+    fun aRetriedOrRestartedPanelSourceStaysUnverified() {
+        val events = Collections.synchronizedList(mutableListOf<String>())
+        val created = java.util.concurrent.Semaphore(0)
+        val controller = NativePlayerController(
+            host = NativePlayerHost(),
+            nativeCreate = { _, source, _, _, _, _, _, _, _, _ ->
+                events += "create:$source"
+                created.release()
+                41L
+            },
+            nativeDispose = {},
+            applyTlsVerify = { v -> events += "tls:$v" },
+            isHostDisplayable = { true },
+            resolveHostView = { NativePlayerHostTarget(viewPtr = 1L) },
+            controlsPageUrl = { "about:blank" },
+        )
+        controller.attach(
+            sourceUrl = "https://panel.invalid/live.ts",
+            sourceHeaders = emptyMap(),
+            playWhenReady = true,
+            initialPositionMs = 0L,
+            decoderPriority = 0,
+            nvidiaRtxSuperResolutionEnabled = false,
+            tlsVerify = false,
+            onError = {},
+        )
+        assertTrue(created.tryAcquire(2, TimeUnit.SECONDS))
+        controller.retry()
+        assertTrue(created.tryAcquire(2, TimeUnit.SECONDS))
+        controller.restartFromBeginning()
+        assertTrue(created.tryAcquire(2, TimeUnit.SECONDS))
+        controller.dispose()
+        SwingUtilities.invokeAndWait {}
+
+        assertEquals(listOf("tls:false", "tls:false", "tls:false"), events.filter { it.startsWith("tls:") })
+    }
 }
