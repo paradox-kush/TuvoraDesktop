@@ -116,7 +116,7 @@ internal fun PlayerControlActions(
     onEpisodesClick: (() -> Unit)?,
     onChaptersClick: (() -> Unit)?,
     onNextEpisodeClick: (() -> Unit)?,
-    onSpeedClick: () -> Unit,
+    onSpeedClick: (() -> Unit)?,
     onResizeModeClick: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
     onOpenInExternalPlayer: (() -> Unit)?,
@@ -234,7 +234,7 @@ internal fun playerControlActions(
     onEpisodesClick: (() -> Unit)?,
     onChaptersClick: (() -> Unit)?,
     onNextEpisodeClick: (() -> Unit)?,
-    onSpeedClick: () -> Unit,
+    onSpeedClick: (() -> Unit)?,
     onResizeModeClick: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
     onOpenInExternalPlayer: (() -> Unit)?,
@@ -274,10 +274,13 @@ internal fun playerControlActions(
                 painter = appIconPainter(AppIconResource.PlayerEpisodes),
             )
         },
-        PlayerControlAction(
-            "${stringResource(Res.string.compose_player_speed)} ${formatPlaybackSpeedLabel(playbackSnapshot.playbackSpeed)}",
-            onSpeedClick, icon = Icons.Rounded.Speed,
-        ),
+        // Null at the live edge (F58: LivePlaybackSpeedPolicy.allowsSpeed): the control is hidden, not disabled.
+        onSpeedClick?.let {
+            PlayerControlAction(
+                "${stringResource(Res.string.compose_player_speed)} ${formatPlaybackSpeedLabel(playbackSnapshot.playbackSpeed)}",
+                it, icon = Icons.Rounded.Speed,
+            )
+        },
         PlayerControlAction(
             stringResource(resizeMode.labelRes), onResizeModeClick,
             painter = appIconPainter(AppIconResource.PlayerAspectRatio),
