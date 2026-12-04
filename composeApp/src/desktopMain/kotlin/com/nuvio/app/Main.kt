@@ -167,6 +167,7 @@ fun main(args: Array<String>) {
             MacosAppMenuBar(
                 onCloseRequest = closeApplication,
                 onMinimizeRequest = { windowState.isMinimized = true },
+                onToggleAssistant = com.nuvio.app.core.contracts.AssistantPanelAccess.current()?.let { assistant -> { assistant.toggle() } },
             )
             SideEffect {
                 window.background = NuvioDesktopNativeBackground

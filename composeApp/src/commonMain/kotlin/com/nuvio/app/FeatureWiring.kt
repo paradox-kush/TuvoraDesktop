@@ -2,6 +2,9 @@ package com.nuvio.app
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import io.github.jan.supabase.auth.auth
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import com.nuvio.app.features.common.lifecycle.FeatureRegistry
 import com.nuvio.app.features.common.lifecycle.LocalRevertFailureSink
 import com.nuvio.app.features.common.lifecycle.logRevertFailure
@@ -119,6 +122,12 @@ fun registerFeatureContributions() {
     SportsAlerts.installWatch(gameWatch)
     SportsAlertsHostAccess.register(SportsAlertBannerHostImpl)
     SportsAlertsSettingsSectionAccess.register(SportsAlertsSettingsSectionImpl)
+    // Tuvora Assistant (Desktop side panel; null where this repo does not ship it). App facts go in as plain ports.
+    com.nuvio.app.features.assistant.api.createPlatformAssistant(
+        activeProfile = AssistantWiring.activeProfile,
+        refreshSurface = AssistantWiring::refreshSurface,
+        session = AssistantWiring.session,
+    )?.let { com.nuvio.app.core.contracts.AssistantPanelAccess.register(it) }
     FeatureRegistry.markInitialized()
 }
 
@@ -160,4 +169,36 @@ fun PreviewFeatureWiring(content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalRevertFailureSink provides { /* no-op in previews */ },
     ) { content() }
+}
+
+/** The app-side facts Tuvora Assistant needs, adapted here so the feature names no foreign object. */
+private object AssistantWiring {
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
+    private fun current(): com.nuvio.app.features.assistant.api.AssistantProfile? =
+        com.nuvio.app.features.profiles.ProfileRepository.state.value.activeProfile?.let {
+            com.nuvio.app.features.assistant.api.AssistantProfile(it.profileIndex.toString(), it.name)
+        }
+
+    val activeProfile: kotlinx.coroutines.flow.StateFlow<com.nuvio.app.features.assistant.api.AssistantProfile?> by lazy {
+        com.nuvio.app.features.profiles.ProfileRepository.state.map { current() }
+            .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, current())
+    }
+
+    /** After an apply: pull the changed surface now (the realtime echo may lag), for the active profile. */
+    fun refreshSurface(surface: String) {
+        val profileId = com.nuvio.app.features.profiles.ProfileRepository.state.value.activeProfile?.profileIndex ?: return
+        com.nuvio.app.core.sync.SyncManager.requestRealtimeSurfacePull(profileId, surface)
+    }
+
+    val session = object : com.nuvio.app.features.assistant.api.TuvoraSessionPort {
+        override suspend fun accessToken(): String? = com.nuvio.app.core.auth.hostedAccessTokenOrNull()
+
+        override suspend fun refresh(): Boolean = runCatching {
+            com.nuvio.app.core.network.SupabaseProvider.client.auth.refreshCurrentSession()
+            true
+        }.getOrDefault(false)
+
+        override fun webBaseUrl(): String = com.nuvio.app.features.iptv.ProviderSetupConfig.webBaseUrl
+    }
 }

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -48,6 +49,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -836,6 +838,19 @@ internal fun DesktopHoverSidebar(
                         onClick = { selectTab(tab) },
                     ) { color ->
                         DesktopNavIcon(tab, label, Modifier.size(DesktopSidebarIconSize), color)
+                    }
+                }
+                // Tuvora Assistant: opens the side panel (also Cmd/Ctrl+J and View > Assistant). Not a tab.
+                com.nuvio.app.core.contracts.AssistantPanelAccess.current()?.let { assistant ->
+                    val assistantOpen by assistant.isOpen.collectAsState()
+                    DesktopSidebarItem(
+                        id = "sidebar_assistant",
+                        label = "Ask",
+                        selected = assistantOpen,
+                        expanded = sidebarExpanded,
+                        onClick = assistant::toggle,
+                    ) { color ->
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = "Ask", tint = color, modifier = Modifier.size(DesktopSidebarIconSize))
                     }
                 }
             }
