@@ -80,6 +80,7 @@ typedef enum mpv_format {
 typedef enum mpv_event_id {
     MPV_EVENT_NONE = 0,
     MPV_EVENT_SHUTDOWN = 1,
+    MPV_EVENT_LOG_MESSAGE = 2,
     MPV_EVENT_START_FILE = 6,
     MPV_EVENT_END_FILE = 7,
     MPV_EVENT_VIDEO_RECONFIG = 17,
@@ -98,6 +99,13 @@ typedef struct mpv_event_end_file {
     int64_t playlist_insert_id;
     int playlist_insert_num_entries;
 } mpv_event_end_file;
+
+typedef struct mpv_event_log_message {
+    const char *prefix;
+    const char *level;
+    const char *text;
+    int log_level;
+} mpv_event_log_message;
 
 typedef struct mpv_event {
     mpv_event_id event_id;
@@ -576,6 +584,7 @@ struct MpvApi {
     using mpv_free_fn = void (*)(void *);
     using mpv_wait_event_fn = mpv_event *(*)(mpv_handle *, double);
     using mpv_wakeup_fn = void (*)(mpv_handle *);
+    using mpv_request_log_messages_fn = int (*)(mpv_handle *, const char *);
 
     HMODULE library = nullptr;
     std::once_flag loadOnce;
@@ -594,6 +603,7 @@ struct MpvApi {
     mpv_free_fn freeValue = nullptr;
     mpv_wait_event_fn waitEvent = nullptr;
     mpv_wakeup_fn wakeup = nullptr;
+    mpv_request_log_messages_fn requestLogMessages = nullptr;
 
     void ensureLoaded() {
         std::call_once(loadOnce, [this]() { load(); });
@@ -653,6 +663,7 @@ struct MpvApi {
         freeValue = loadSymbol<mpv_free_fn>("mpv_free");
         waitEvent = loadSymbol<mpv_wait_event_fn>("mpv_wait_event");
         wakeup = loadSymbol<mpv_wakeup_fn>("mpv_wakeup");
+        requestLogMessages = loadSymbol<mpv_request_log_messages_fn>("mpv_request_log_messages");
     }
 
     template <typename T>
@@ -949,7 +960,8 @@ public:
         bool nvidiaRtxSuperResolutionEnabled,
         bool nvidiaRtxHdrEnabled,
         jobject sink,
-        jmethodID method
+        jmethodID method,
+        jmethodID logMethodId
     ) {
         if (!host || !IsWindow(host)) {
             throw std::runtime_error("Unable to resolve the AWT host HWND for native playback.");
@@ -958,6 +970,7 @@ public:
         javaVm = vm;
         eventSink = sink;
         eventMethod = method;
+        logMethod = logMethodId;
         hostHwnd = host;
 
         auto initState = std::make_shared<InitializationState>();
@@ -1053,6 +1066,7 @@ public:
             eventSink = nullptr;
         }
         eventMethod = nullptr;
+        logMethod = nullptr;
         javaVm = nullptr;
     }
 
@@ -1666,6 +1680,7 @@ private:
     JavaVM *javaVm = nullptr;
     jobject eventSink = nullptr;
     jmethodID eventMethod = nullptr;
+    jmethodID logMethod = nullptr;
 
     std::atomic_bool controlsWebReady = false;
     std::atomic_bool layoutSubviewsPending = false;
@@ -1988,6 +2003,7 @@ private:
             }
             initialStartSeconds = initialPositionMs > 0 ? (double)initialPositionMs / 1000.0 : 0.0;
 
+            (void)api.requestLogMessages(mpv, "info");
             setMpvOptionStringLocked("config", "no");
             setMpvOptionStringLocked("osc", "no");
             setMpvOptionStringLocked("input-default-bindings", "yes");
@@ -2358,6 +2374,12 @@ private:
             } else if (event->event_id == MPV_EVENT_END_FILE && event->data) {
                 endFileReason.store(static_cast<const mpv_event_end_file *>(event->data)->reason);
             }
+            if (event->event_id == MPV_EVENT_LOG_MESSAGE) {
+                const auto *message = static_cast<const mpv_event_log_message *>(event->data);
+                if (message) {
+                    sendPlayerLog(message->prefix, message->log_level, message->text);
+                }
+            }
             if (event->event_id == MPV_EVENT_VIDEO_RECONFIG) {
                 updateRtxVideoFilter();
             }
@@ -2398,6 +2420,25 @@ private:
         if (eventType) {
             env->DeleteLocalRef(eventType);
         }
+        if (didAttach) {
+            javaVm->DetachCurrentThread();
+        }
+    }
+
+    void sendPlayerLog(const char *prefix, int level, const char *text) {
+        if (!eventSink || !logMethod || !text) return;
+        bool didAttach = false;
+        JNIEnv *env = jniEnvDidAttach(&didAttach);
+        if (!env) return;
+
+        jstring prefixText = newJavaStringUtf8(env, prefix ? prefix : "");
+        jstring messageText = newJavaStringUtf8(env, text);
+        env->CallVoidMethod(eventSink, logMethod, prefixText, (jint)level, messageText);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+        if (prefixText) env->DeleteLocalRef(prefixText);
+        if (messageText) env->DeleteLocalRef(messageText);
         if (didAttach) {
             javaVm->DetachCurrentThread();
         }
@@ -2761,10 +2802,16 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
 
     jobject eventSinkRef = nullptr;
     jmethodID eventMethod = nullptr;
+    jmethodID logMethod = nullptr;
     if (eventSink) {
         eventSinkRef = env->NewGlobalRef(eventSink);
         jclass eventSinkClass = env->GetObjectClass(eventSink);
         eventMethod = env->GetMethodID(eventSinkClass, "onPlayerEvent", "(Ljava/lang/String;D)V");
+        logMethod = env->GetMethodID(eventSinkClass, "onPlayerLog", "(Ljava/lang/String;ILjava/lang/String;)V");
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            logMethod = nullptr;
+        }
         env->DeleteLocalRef(eventSinkClass);
         if (!eventMethod) {
             if (eventSinkRef) env->DeleteGlobalRef(eventSinkRef);
@@ -2787,7 +2834,8 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
             nvidiaRtxSuperResolutionEnabled == JNI_TRUE,
             nvidiaRtxHdrEnabled == JNI_TRUE,
             eventSinkRef,
-            eventMethod
+            eventMethod,
+            logMethod
         );
     } catch (const std::exception &error) {
         player->shutdown();

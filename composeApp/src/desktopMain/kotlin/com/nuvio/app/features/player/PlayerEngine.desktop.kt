@@ -43,8 +43,10 @@ import com.nuvio.app.features.streams.PlaybackTlsClass
 import com.nuvio.app.features.streams.PlaybackTlsPolicy
 import com.nuvio.app.features.servers.rememberPinnedPlayback
 import com.nuvio.app.features.servers.serverAuthority
+import com.nuvio.app.features.audiosync.createDesktopAudioSyncFallback
 import com.nuvio.app.features.autosync.AutoSyncMpvCoordinator
 import com.nuvio.app.features.autosync.DesktopAutoSyncMpvPlatform
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
@@ -52,6 +54,7 @@ import nuvio.composeapp.generated.resources.player_error_unable_to_play_stream
 import nuvio.composeapp.generated.resources.servers_playback_failed
 import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.withContext
 
 @Composable
 actual fun PlatformPlayerSurface(
@@ -205,20 +208,31 @@ private fun NativePlayerSurface(
     val latestExternalSubtitles = rememberUpdatedState(externalSubtitles)
     val autoSyncScope = rememberCoroutineScope()
     val autoSyncCoordinator = remember(sourceUrl, playbackHeaders, autoSyncScope, autoSyncMayProbeSource) {
+        val subtitleHeaders: (String) -> Map<String, String> = { subtitleUrl ->
+            latestExternalSubtitles.value
+                .firstOrNull { it.url == subtitleUrl }
+                ?.headers
+                .orEmpty()
+        }
         AutoSyncMpvCoordinator(
             scope = autoSyncScope,
             sourceUrl = sourceUrl,
             sourceHeaders = playbackHeaders,
-            getSubtitleHeaders = { subtitleUrl ->
-                latestExternalSubtitles.value
-                    .firstOrNull { it.url == subtitleUrl }
-                    ?.headers
-                    .orEmpty()
-            },
+            getSubtitleHeaders = subtitleHeaders,
             getPreferredLanguage = { PlayerSettingsRepository.uiState.value.preferredSubtitleLanguage },
             platform = DesktopAutoSyncMpvPlatform,
             // AutoSyncSourcePolicy: an own-source / live / catch-up link is never range-probed.
             mayProbeSource = autoSyncMayProbeSource,
+            // Fork: the audio fallback reads the source itself, so it obeys the same single-use gate.
+            audioFallbackFactory = {
+                if (!autoSyncMayProbeSource) null else createDesktopAudioSyncFallback(
+                    scope = autoSyncScope,
+                    controller = controller,
+                    sourceUrl = sourceUrl,
+                    sourceHeaders = playbackHeaders,
+                    getSubtitleHeaders = subtitleHeaders,
+                )
+            },
         )
     }
     DisposableEffect(autoSyncCoordinator) {
@@ -360,10 +374,32 @@ private fun NativePlayerSurface(
         }
     }
 
+    val mprisPlayer = remember(controller) {
+        if (DesktopHostOs.current == DesktopHostOs.LINUX) {
+            LinuxMprisPlayer(onCommand = { command ->
+                controller.dispatchMediaPlayback(
+                    when (command) {
+                        LinuxMediaCommand.Play -> true
+                        LinuxMediaCommand.Pause, LinuxMediaCommand.Stop -> false
+                        LinuxMediaCommand.PlayPause -> null
+                    },
+                )
+            })
+        } else {
+            null
+        }
+    }
+
+    DisposableEffect(mprisPlayer) {
+        mprisPlayer?.start()
+        onDispose { mprisPlayer?.close() }
+    }
+
     LaunchedEffect(controller) {
         AppPresenceState.current.collect { snapshot ->
             val player = snapshot as? PresenceSnapshot.Player
             controller.setNowPlayingMetadata(player?.title, player?.episodeLabel, player?.posterUrl)
+            mprisPlayer?.setMetadata(player?.title, player?.episodeLabel, player?.posterUrl)
         }
     }
 
@@ -381,11 +417,16 @@ private fun NativePlayerSurface(
         var openFailureReported = false
         while (true) {
             if (controller.isReleasing) { delay(500L); continue }
-            val snapshot = controller.liveAwareSnapshot(latestIsLiveStream.value)
+            // Native state is read off the UI thread (upstream 586228ea4); the controller guards each read.
+            val isLive = latestIsLiveStream.value
+            val (snapshot, paused, failed) = withContext(Dispatchers.IO) {
+                val read = controller.liveAwareSnapshot(isLive)
+                Triple(read, controller.isPausedForMediaControls(), controller.vodOpenFailed(read, isLive))
+            }
             onSnapshot(snapshot)
+            mprisPlayer?.setPlaying(!paused)
             // A film whose open failed (refused certificate, 404, unreachable host) never leaves "loading" in the native
             // snapshot: say so once instead of spinning forever.
-            val failed = controller.vodOpenFailed(snapshot, latestIsLiveStream.value)
             if (failed && !openFailureReported) latestOnErrorForOpen.value(openFailedMessage)
             openFailureReported = failed
             delay(500L)
