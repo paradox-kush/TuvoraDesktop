@@ -102,7 +102,7 @@ class PreviewCardPolicyTest {
         assertEquals("1 collection created · 3 tabs added", built.card.summary, "zeros left out, singular for one")
         assertEquals(listOf("w1"), built.details)
         assertEquals("c1", built.card.target)
-        assertFalse(built.card.undoSupported, "Undo is not offered until the server can undo")
+        assertTrue(built.card.undoSupported, "a collection apply can come back with an Undo (D44)")
         assertEquals("collections", PreviewCardPolicy.surfaceFor(built.card.kind, "tuvora_apply_collection_changes"))
     }
 

@@ -18,6 +18,12 @@ interface AssistantHostPort {
 
     /** The system browser (Manage usage, See ChatGPT plans). */
     fun openInBrowser(url: String)
+
+    /**
+     * This device's country as the OS reports it (the locale's region, e.g. `GB`), or null when it has none. Each
+     * platform reads its own locale; the assistant fills it into tools that need a country instead of asking.
+     */
+    fun regionCode(): String? = null
 }
 
 data class AssistantProfile(val id: String, val name: String)

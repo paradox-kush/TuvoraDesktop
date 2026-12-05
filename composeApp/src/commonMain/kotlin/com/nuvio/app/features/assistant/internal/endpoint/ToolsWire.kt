@@ -86,7 +86,10 @@ internal object ToolsWire {
                 collections = (card["collections"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(::collection) },
             )
         }
-        "done" -> ToolCard.Done(card["result"] as? JsonObject ?: JsonObject(emptyMap()))
+        "done" -> ToolCard.Done(
+            result = card["result"] as? JsonObject ?: JsonObject(emptyMap()),
+            undo = (card["undo"] as? JsonObject)?.let(::applyCall),
+        )
         else -> null
     }
 

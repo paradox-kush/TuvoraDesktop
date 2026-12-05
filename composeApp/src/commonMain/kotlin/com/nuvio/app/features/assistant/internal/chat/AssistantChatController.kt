@@ -50,6 +50,15 @@ import com.nuvio.app.features.assistant.internal.PreviewCardPolicy
 import com.nuvio.app.features.assistant.internal.ReopenDecision
 import com.nuvio.app.features.assistant.internal.genui.OpenUiStream
 import com.nuvio.app.features.assistant.internal.history.ToolValues
+import com.nuvio.app.features.assistant.internal.TurnContext
+import com.nuvio.app.features.assistant.internal.TurnContextPolicy
+import com.nuvio.app.features.assistant.internal.device.DeviceToolCatalog
+import com.nuvio.app.features.assistant.internal.device.DeviceToolOutcome
+import com.nuvio.app.features.assistant.internal.device.DeviceToolRunner
+import com.nuvio.app.features.assistant.internal.device.WatchSharing
+import com.nuvio.app.features.assistant.api.AssistantPrefsPort
+import com.nuvio.app.features.assistant.internal.MemoryAssistantPrefs
+import com.nuvio.app.features.assistant.connection.api.AssistantFunctionTool
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -90,6 +99,10 @@ class AssistantChatController(
     private val newChatId: () -> String,
     /** "Keep recent chats on this device" (§7). The settings switch is not built yet: on, as its default. */
     private val historyOn: () -> Boolean = { true },
+    /** The device tools (titles, watch data, stored guide); null offers the model only the server's tools. */
+    private val deviceTools: DeviceToolRunner? = null,
+    /** "Use what I watched for suggestions" per profile (§4.6). */
+    private val prefs: AssistantPrefsPort = MemoryAssistantPrefs(),
 ) {
     private val _state = MutableStateFlow(AssistantPanelState())
     val state: StateFlow<AssistantPanelState> = _state.asStateFlow()
@@ -116,6 +129,13 @@ class AssistantChatController(
 
     /** The last message sent, for Up-in-an-empty-box (§4.2). */
     private var lastMessage: String? = null
+
+    /** Device-only: the server-issued Undo of each applied turn (D44). Never stored, never sent to the model. */
+    private val undoCalls = mutableMapOf<String, ApplyCall>()
+
+    /** The turn that asked "Share what you watched?", and chats where the answer was "Not now". */
+    private var consentTurnId: String? = null
+    private val declinedSharing = mutableSetOf<String>()
 
     private data class PreviewSource(val tool: String, val argumentsJson: String)
 
@@ -221,6 +241,7 @@ class AssistantChatController(
 
     fun send(text: String = _state.value.thread?.draft.orEmpty()) {
         if (text.isBlank()) return
+        onConsentAnswer(text.trim())
         if (_state.value.thread == null) setThread(emptyThread())
         autoRetries = 0
         lastMessage = text.trim()
@@ -369,8 +390,7 @@ class AssistantChatController(
                 turnJob = null
             }
             is ThreadEffect.CallApply -> scope.launch { runApply(effect.turnId, effect.apply, effect.rePreviewFirst) }
-            // Undo is never offered yet (PreviewCardPolicy: undoSupported = false until S2); nothing to call.
-            is ThreadEffect.CallUndo -> dispatch(ThreadEvent.UndoFailed(effect.turnId, AssistantErrorPolicy.onToolError("backend_unavailable"), nowMs()))
+            is ThreadEffect.CallUndo -> scope.launch { runUndo(effect.turnId) }
             // These two answer the turn loop, which reads them from the step it dispatched.
             is ThreadEffect.RunTool, is ThreadEffect.FinishWithoutTools -> Unit
         }
@@ -456,6 +476,10 @@ class AssistantChatController(
             is ToolsResult.Err -> return fail(turnId, ConnectionFailurePolicy.tools(m.error))
         }
         val modelId = model ?: pickModel().also { model = it }
+        val context = turnContext()
+        val functions = manifest.tools + deviceFunctions()
+        val instructions = AssistantInstructions.build(manifest.rules, context)
+        _state.update { it.copy(steps = emptyList()) }
 
         var facts = TurnToolFacts()
         val stream = OpenUiStream({ facts }, suggestionRequest = false)
@@ -474,9 +498,10 @@ class AssistantChatController(
         while (true) {
             val request = ResponsesRequest(
                 model = modelId,
-                instructions = AssistantInstructions.build(manifest.rules),
+                instructions = instructions,
                 input = input.toList(),
-                functions = if (finishing) emptyList() else manifest.tools,
+                functions = if (finishing) emptyList() else functions,
+                namespaceDescription = NAMESPACE_DESCRIPTION,
                 webSearch = false,
             )
             val calls = mutableListOf<AssistantStreamEvent.FunctionCall>()
@@ -525,10 +550,11 @@ class AssistantChatController(
                         input += ResponsesInput.functionCallOutput(call.callId, NOT_RUN_BUDGET)
                     }
                     effect is ThreadEffect.RunTool || (effect == null && step.thread.turns.any { it.id == turnId && it.reply.isRunning }) -> {
-                        val ran = runTool(turnId, call, manifest) ?: return
+                        val ran = runTool(turnId, call, manifest, context) ?: return
                         if (ran.result != null) {
                             resultCount++
-                            facts = facts.withResult("r$resultCount", ran.result, call.name)
+                            facts = if (ran.device != null) facts.withDevice("r$resultCount", ran.result, call.name, ran.device)
+                            else facts.withResult("r$resultCount", ran.result, call.name)
                         }
                         ran.preview?.let { preview = it }
                         input += ResponsesInput.functionCallOutput(call.callId, ran.modelOutput)
@@ -558,18 +584,28 @@ class AssistantChatController(
         dispatch(ThreadEvent.AnswerEnded(turnId, stream.finish(), nowMs = nowMs()))
     }
 
-    private class Ran(val modelOutput: String, val result: JsonObject?, val preview: PreviewMade?)
+    private class Ran(
+        val modelOutput: String,
+        val result: JsonObject?,
+        val preview: PreviewMade?,
+        val device: DeviceToolOutcome.Done? = null,
+    )
 
     /** Runs one model-requested tool. Null: the turn ended (a tool that failed is `Failed`, never an empty answer). */
-    private suspend fun runTool(turnId: String, call: AssistantStreamEvent.FunctionCall, manifest: ToolManifest): Ran? {
+    private suspend fun runTool(turnId: String, call: AssistantStreamEvent.FunctionCall, manifest: ToolManifest, context: TurnContext): Ran? {
         val name = call.name
+        if (deviceTools != null && DeviceToolCatalog.isDeviceTool(name)) return runDeviceTool(turnId, call, deviceTools)
         val kind = manifest.kinds[name]
         // The model never writes: an apply/delete/reset call (or an unknown name) is refused here (§2.2).
         if (kind == null || kind == ToolKind.APPLY) {
             return Ran(REFUSED_WRITE, null, null)
         }
-        _state.update { it.copy(statusLine = AssistantStatusLine.forTool(name)) }
-        val response = when (val r = tools.call(name, call.arguments.ifBlank { "{}" })) {
+        stepStarted(name)
+        // The active profile and this device's country go in by themselves (live check gap 2); the model's own
+        // values (another profile the person named) are kept.
+        val parameters = manifest.tools.firstOrNull { it.name == name }?.parameters
+        val arguments = TurnContextPolicy.fillServerArgs(call.arguments.ifBlank { "{}" }, parameters, context)
+        val response = when (val r = tools.call(name, arguments)) {
             is ToolsResult.Ok -> r.value
             is ToolsResult.Err -> { fail(turnId, ConnectionFailurePolicy.tools(r.error)); return null }
         }
@@ -581,10 +617,82 @@ class AssistantChatController(
         val thread = _state.value.thread ?: return null
         val forModel = ModelContextPolicy.toolOutputForModel(response.modelOutput, thread)
         val previewCard = (response.card as? ToolCard.Preview)?.takeIf { kind == ToolKind.PREVIEW }
-        val arguments = call.arguments.ifBlank { "{}" }
         val built = previewCard?.let { PreviewMade(PreviewSource(name, arguments), PreviewCardPolicy.build(name, it, nowMs())) }
-        titleArtOf(name, response.output)
+        stepDone(name)
         return Ran(forModel, response.output?.takeUnless { response.isError }, built)
+    }
+
+    /** One device tool (titles, watch data, stored guide): runs here, nothing goes to Tuvora's servers. */
+    private suspend fun runDeviceTool(turnId: String, call: AssistantStreamEvent.FunctionCall, runner: DeviceToolRunner): Ran? {
+        val name = call.name
+        stepStarted(name)
+        return when (val out = runner.run(name, call.arguments.ifBlank { "{}" }, watchSharing())) {
+            DeviceToolOutcome.NeedsConsent -> {
+                askConsent(turnId)
+                null
+            }
+            DeviceToolOutcome.TitleDatabaseDown -> {
+                fail(turnId, AssistantErrorPolicy.titleDatabase())
+                null
+            }
+            is DeviceToolOutcome.Done -> {
+                progress(turnId)
+                _state.update {
+                    it.copy(
+                        titles = it.titles + out.titles.mapValues { (_, a) -> TitleArt(a.name, a.posterUrl) },
+                        programmes = it.programmes + out.programmes,
+                        progressOf = it.progressOf + out.progress,
+                    )
+                }
+                stepDone(name)
+                val thread = _state.value.thread ?: return null
+                Ran(ModelContextPolicy.toolOutputForModel(out.modelOutput, thread), out.facts, null, out)
+            }
+        }
+    }
+
+    private fun stepStarted(tool: String) = _state.update { it.copy(statusLine = AssistantStatusLine.forTool(tool)) }
+
+    /** The steps already done this turn, shown under the working line (UX: more than "Putting it together…"). */
+    private fun stepDone(tool: String) = _state.update {
+        val label = AssistantStatusLine.doneStep(tool) ?: return@update it
+        if (label in it.steps) it else it.copy(steps = it.steps + label)
+    }
+
+    private fun deviceFunctions(): List<AssistantFunctionTool> =
+        if (deviceTools == null) emptyList()
+        else DeviceToolCatalog.specs.map { AssistantFunctionTool(it.name, it.description, it.parameters, strict = false) }
+
+    private fun turnContext(): TurnContext = TurnContext(
+        profileNumber = profile?.id?.toIntOrNull(),
+        profileName = profile?.name,
+        regionCode = TurnContextPolicy.regionFromLocale(host.regionCode()),
+    )
+
+    // ------------------------------------------------------------------ "Share what you watched?" (§4.6)
+
+    private suspend fun watchSharing(): WatchSharing {
+        val p = profile ?: return WatchSharing.DECLINED
+        if (prefs.watchHistoryShared(p.id)) return WatchSharing.SHARED
+        val chat = _state.value.thread?.id
+        return if (chat != null && chat in declinedSharing) WatchSharing.DECLINED else WatchSharing.NOT_ASKED
+    }
+
+    /** The turn ends with the first-time choice; the person's answer is the next message (handled in [send]). */
+    private fun askConsent(turnId: String) {
+        consentTurnId = turnId
+        dispatch(ThreadEvent.Settled(turnId, TurnResult.Question(CONSENT_QUESTION, listOf(CONSENT_SHARE, CONSENT_NOT_NOW)), nowMs()))
+    }
+
+    private fun onConsentAnswer(text: String) {
+        val asked = consentTurnId ?: return
+        val last = _state.value.thread?.turns?.lastOrNull()
+        if (last?.id != asked) { consentTurnId = null; return }
+        consentTurnId = null
+        when (text) {
+            CONSENT_SHARE -> profile?.let { p -> scope.launch { prefs.setWatchHistoryShared(p.id, true) } }
+            CONSENT_NOT_NOW -> _state.value.thread?.id?.let { declinedSharing += it }
+        }
     }
 
     private suspend fun fail(turnId: String, failure: AssistantFailure) {
@@ -600,17 +708,6 @@ class AssistantChatController(
         is ConnectionResult.Err -> AssistantInstructions.PREFERRED_MODEL
     }
 
-    /** A title tool's `titles: [{id, name, poster}]` become handed-out ids for Posters (§3.3). */
-    private fun titleArtOf(tool: String, output: JsonObject?) {
-        if (!tool.removePrefix("tuvora_").startsWith("titles_") || output == null) return
-        val titles = (output["titles"] as? JsonArray).orEmpty().mapNotNull { element ->
-            val o = element as? JsonObject ?: return@mapNotNull null
-            val id = (o["id"] as? JsonPrimitive)?.content ?: return@mapNotNull null
-            id to TitleArt((o["name"] as? JsonPrimitive)?.content.orEmpty(), (o["poster"] as? JsonPrimitive)?.content)
-        }
-        if (titles.isNotEmpty()) _state.update { it.copy(titles = it.titles + titles) }
-    }
-
     private fun TurnToolFacts.withResult(handle: String, output: JsonObject, tool: String): TurnToolFacts {
         val value = ToolValues.fromJson(output)
         val titleTool = tool.removePrefix("tuvora_").startsWith("titles_")
@@ -624,6 +721,18 @@ class AssistantChatController(
             handedOut = if (titleIds.isEmpty()) handedOut else handedOut + (HandedOutKind.TITLE to (ids(HandedOutKind.TITLE) + titleIds)),
             titleNames = titleNames + names,
             titleToolsCalled = titleToolsCalled || titleTool,
+        )
+    }
+
+    /** A device tool's result: its facts, the ids it handed out (by kind) and the names of its titles. */
+    private fun TurnToolFacts.withDevice(handle: String, output: JsonObject, tool: String, out: DeviceToolOutcome.Done): TurnToolFacts {
+        val handed = handedOut.toMutableMap()
+        out.handedOut.forEach { (kind, ids) -> handed[kind] = ids(kind) + ids }
+        return copy(
+            results = results + (handle to ToolValues.fromJson(output)),
+            handedOut = handed,
+            titleNames = titleNames + out.titles.mapValues { it.value.name },
+            titleToolsCalled = titleToolsCalled || tool.startsWith("titles_") || tool == DeviceToolCatalog.WATCH_HISTORY,
         )
     }
 
@@ -651,8 +760,12 @@ class AssistantChatController(
         }
         when (val card = response.card) {
             is ToolCard.Done -> {
-                val undo = (card.result["undo_available"] as? JsonPrimitive)?.booleanOrNull == true
-                dispatch(ThreadEvent.ApplySucceeded(turnId, undoAvailable = undo, nowMs = nowMs()))
+                // D44: Undo is the server's pre-confirmed inverse; without one the Done line says there is none.
+                card.undo?.let { undoCalls[turnId] = it }
+                _state.update { s ->
+                    s.previews[turnId]?.let { s.copy(previews = s.previews + (turnId to it.copy(undoOffered = card.undo != null))) } ?: s
+                }
+                dispatch(ThreadEvent.ApplySucceeded(turnId, undoAvailable = card.undo != null, nowMs = nowMs()))
                 // AppliedSurfaceRefresh: one pull of the touched surface, so the screen behind changes in place.
                 _state.value.previews[turnId]?.let { host.refreshSurface(it.surface) }
                 if (!_state.value.open) showToast("Saved")
@@ -665,6 +778,37 @@ class AssistantChatController(
                 dispatch(ThreadEvent.ApplyFailed(turnId, AssistantErrorPolicy.onToolError(response.errorCode ?: "backend_unavailable", response.retryAfterSeconds), nowMs()))
                 if (!_state.value.open) showToast("That didn't save")
             }
+        }
+    }
+
+    /** Undo (D44): sends the server's inverse with its own confirm token; only the Done line's button gets here. */
+    private suspend fun runUndo(turnId: String) {
+        val call = undoCalls[turnId]
+        if (call == null || nowMs() >= call.expiresAtMs) {
+            dispatch(ThreadEvent.UndoFailed(turnId, AssistantErrorPolicy.undoChanged(), nowMs()))
+            return
+        }
+        when (val r = tools.call(call.tool, call.argumentsJson, confirm = call.confirm)) {
+            is ToolsResult.Ok -> {
+                val response = r.value
+                if (response.card is ToolCard.Done && !response.isError) {
+                    undoCalls.remove(turnId)
+                    dispatch(ThreadEvent.UndoSucceeded(turnId, nowMs()))
+                    _state.value.previews[turnId]?.let { host.refreshSurface(it.surface) }
+                } else {
+                    val code = response.errorCode
+                    val failure = if (code == null || code in UNDO_CHANGED_CODES) AssistantErrorPolicy.undoChanged()
+                    else AssistantErrorPolicy.onToolError(code, response.retryAfterSeconds)
+                    dispatch(ThreadEvent.UndoFailed(turnId, failure, nowMs()))
+                }
+            }
+            is ToolsResult.Err -> dispatch(
+                ThreadEvent.UndoFailed(
+                    turnId,
+                    if (r.error is ToolsError.ConfirmRefused) AssistantErrorPolicy.undoChanged() else ConnectionFailurePolicy.tools(r.error),
+                    nowMs(),
+                ),
+            )
         }
     }
 
@@ -703,6 +847,8 @@ class AssistantChatController(
         profile = next
         stored = emptyList()
         previewSources.clear()
+        undoCalls.clear()
+        consentTurnId = null
         _state.update {
             it.copy(thread = null, previews = emptyMap(), recent = RecentChatsUi.Loading, profileName = next?.name, screen = PanelScreen.Chat)
         }
@@ -775,6 +921,19 @@ class AssistantChatController(
             put("error", "not_run")
             put("message", "The tool budget for this request is used up. Answer now with what you have, or say it needs a smaller request.")
         }.toString()
+
+        /** The namespace's description: the server's account tools and this device's title tools share it. */
+        const val NAMESPACE_DESCRIPTION = "Tuvora: the person's account (tuvora_*) and this device's titles, watch history and TV guide"
+
+        /** The first-time choice of PATTERN §4.6, asked in the thread the first time a turn needs watch history. */
+        const val CONSENT_QUESTION =
+            "Share what you watched with ChatGPT? To pick for you, Tuvora sends the names of up to 20 titles you watched " +
+                "recently to OpenAI, on your ChatGPT plan. No dates, devices, channels or playlists."
+        const val CONSENT_SHARE = "Share recent titles"
+        const val CONSENT_NOT_NOW = "Not now"
+
+        /** The inverse found the thing changed or gone since the apply. */
+        val UNDO_CHANGED_CODES = setOf("preview_stale", "preview_required", "not_found", "ambiguous_name")
 
         /** Tool errors that end the turn with an error card (§6 T1–T7); anything else goes back to the model. */
         val TURN_ENDING_TOOL_ERRORS = setOf(

@@ -37,7 +37,7 @@ object PreviewCardPolicy {
             PreviewKind.FAVOURITES -> "Changes to your favourite channels"
             PreviewKind.PLAYLISTS -> "Changes to your playlists"
             PreviewKind.LIVE_TV -> "Changes to Live TV"
-            PreviewKind.DELETE -> deleteCaption(applyTool)
+            PreviewKind.DELETE -> deleteCaption(applyTool.ifEmpty { previewTool })
         }
         val card = PreviewCard(
             kind = kind,
@@ -46,12 +46,12 @@ object PreviewCardPolicy {
             apply = server.apply,
             destructive = server.destructive,
             createdAtMs = nowMs,
-            // S2 (server-side undo for these kinds) is not built yet; Live TV's undo_ops path is not wired on the
-            // device either. Until then the Done line names the manual route (§3.0.1 "Undo").
-            undoSupported = false,
+            // D44: the server issues an Undo (a pre-confirmed inverse) with the apply only for a change it can reverse
+            // exactly — today, collections it just created. Other kinds say plainly on the Done line that they have none.
+            undoSupported = kind in UNDOABLE,
             target = if (kind == PreviewKind.COLLECTION) first?.id else null,
         )
-        return Built(card, server.collections, details(server.preview), chipsFor(kind))
+        return Built(card, server.collections, details(server.preview, kind), chipsFor(kind))
     }
 
     fun kindOf(previewTool: String, applyTool: String = ""): PreviewKind = when {
@@ -80,13 +80,33 @@ object PreviewCardPolicy {
         }
     }
 
-    /** "Done. It's on all your devices." + where to change it by hand while Undo is not offered (§3.0.1). */
+    /** Kinds whose apply can come back with an Undo (nuvio-web `assistant/undo.ts`). */
+    val UNDOABLE: Set<PreviewKind> = setOf(PreviewKind.COLLECTION)
+
+    /**
+     * The Done line's follow-up when no Undo button shows (D44). [undoWasOffered]: this apply came with an Undo whose
+     * time ran out (or another change replaced it) — then only the manual route. Otherwise Undo was never possible for
+     * this change, and the line says so plainly.
+     */
+    fun doneFollowUp(kind: PreviewKind, undoWasOffered: Boolean): String =
+        if (undoWasOffered) manualRoute(kind) else noUndo(kind)
+
+    fun noUndo(kind: PreviewKind): String = when (kind) {
+        PreviewKind.COLLECTION -> "There's no Undo for changes to an existing collection. Change it any time under Collections."
+        PreviewKind.HOME_LAYOUT -> "There's no Undo for Home rows yet. Change them any time in Settings › Home rows."
+        PreviewKind.FAVOURITES -> "There's no Undo for favourites yet. Change them any time in Live TV."
+        PreviewKind.PLAYLISTS -> "There's no Undo for playlists yet. Change them any time in IPTV settings."
+        PreviewKind.LIVE_TV -> "There's no Undo for Live TV changes yet. Change them any time in Live TV."
+        PreviewKind.DELETE -> "Deleted for good. This can't be undone."
+    }
+
+    /** "Done. It's on all your devices." + where to change it by hand once the Undo time is over (§3.0.1). */
     fun manualRoute(kind: PreviewKind): String = when (kind) {
         PreviewKind.COLLECTION -> "Change it any time under Collections."
         PreviewKind.HOME_LAYOUT -> "Change it any time in Settings › Home rows."
         PreviewKind.FAVOURITES, PreviewKind.LIVE_TV -> "Change it any time in Live TV."
         PreviewKind.PLAYLISTS -> "Change it any time in IPTV settings."
-        PreviewKind.DELETE -> "This can't be undone here."
+        PreviewKind.DELETE -> "Deleted for good. This can't be undone."
     }
 
     /** Collections and Home sync to the other devices through Realtime. */
@@ -103,10 +123,15 @@ object PreviewCardPolicy {
         }.joinToString(" · ")
     }
 
-    private fun details(preview: JsonObject): List<String> {
+    private fun details(preview: JsonObject, kind: PreviewKind): List<String> {
+        // A destructive card says what goes, in the server's own words (`changes`), before any warning.
+        val goes = if (kind == PreviewKind.DELETE) {
+            (preview["changes"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.take(4)
+        } else emptyList()
         val warnings = (preview["warnings"] as? kotlinx.serialization.json.JsonArray).orEmpty()
             .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
-        return warnings.take(4)
+        return (goes + warnings).take(6)
     }
 
     /** `rows_moved` → "rows moved"; one → "row moved". */

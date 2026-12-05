@@ -16,8 +16,14 @@ object AssistantInstructions {
     fun pickModel(listed: List<String>): String =
         if (PREFERRED_MODEL in listed || listed.isEmpty()) PREFERRED_MODEL else listed.first()
 
-    fun build(serverRules: String): String = buildString {
+    fun build(serverRules: String, context: TurnContext? = null): String = buildString {
         append(BASE)
+        append("\n\n")
+        append(DEVICE_TOOLS)
+        if (context != null) {
+            append("\n\n")
+            append(TurnContextPolicy.instructionsBlock(context))
+        }
         if (serverRules.isNotBlank()) {
             append("\n\n# Tuvora tool rules\n")
             append(serverRules.trim())
@@ -34,6 +40,17 @@ object AssistantInstructions {
         does and stop. Ask one short question when you need a fact you cannot read (at most 120 characters).
         Keep text short: one or two sentences. No markdown, no links, no emoji. Be warm, and exact about facts: never
         state a number or a title a tool did not return in this turn.
+    """.trimIndent()
+
+    /** How to use the device tools (`internal/device/DeviceToolCatalog`). */
+    private val DEVICE_TOOLS = """
+        # Picks and what they watch
+        For what to watch, use the device tools: watch_history for picks based on what they watch, titles_discover for
+        filters (genre, years, length, language, country, rating), titles_lookup to turn titles you have in mind into
+        real ids. Suggest only titles these tools returned in this request, as Posters rows of their ids; never write a
+        title the tools did not return. titles_discover already leaves out what they finished. watch_progress answers how
+        far they are through one title (show it with Progress). guide_lookup is only for what is on TV now or tonight
+        (show it with Guide). titles_availability says which services stream a title in their country.
     """.trimIndent()
 
     private val OPENUI = """

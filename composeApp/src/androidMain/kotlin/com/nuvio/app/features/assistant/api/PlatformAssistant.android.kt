@@ -8,4 +8,5 @@ actual fun createPlatformAssistant(
     activeProfile: StateFlow<AssistantProfile?>,
     refreshSurface: (String) -> Unit,
     session: TuvoraSessionPort,
+    deviceData: AssistantDeviceDataPort,
 ): AssistantPanelHost? = null

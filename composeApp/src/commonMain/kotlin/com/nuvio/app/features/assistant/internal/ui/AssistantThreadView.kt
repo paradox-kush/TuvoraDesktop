@@ -26,6 +26,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,13 +58,20 @@ internal fun ThreadView(state: AssistantPanelState, controller: AssistantChatCon
         return
     }
     val list = rememberLazyListState()
-    val lastIndex = turns.lastIndex + if (thread?.earlierTurnsRemoved == true) 1 else 0
+    val scope = rememberCoroutineScope()
+    // The last item is an empty end marker: scrolling to it can only land at the very bottom, so the newest card is
+    // shown whole (scrolling to the last TURN aligned its top and left a tall card's foot under the composer).
+    val endIndex = turns.size + if (thread?.earlierTurnsRemoved == true) 1 else 0
     val atBottom by remember { derivedStateOf { !list.canScrollForward } }
     var newBelow by remember { mutableStateOf(false) }
-    val signature = turns.size to turns.last().reply.let { it::class to (it as? Reply.Answer)?.blocks?.size }
+    val last = turns.last()
+    val signature = listOf(
+        turns.size, last.reply::class, (last.reply as? Reply.Answer)?.blocks?.size, (last.reply as? Reply.Preview)?.status,
+        last.chips.size, state.steps.size,
+    )
     LaunchedEffect(signature) {
-        if (atBottom || turns.last().reply is Reply.Working) {
-            list.animateScrollToItem(lastIndex)
+        if (ThreadScrollPolicy.followNewContent(atBottom, last.reply is Reply.Working, newMessage = last.reply is Reply.Working && last.message != null)) {
+            list.animateScrollToItem(endIndex)
             newBelow = false
         } else {
             newBelow = true
@@ -83,12 +92,17 @@ internal fun ThreadView(state: AssistantPanelState, controller: AssistantChatCon
             items(turns, key = { it.id }) { turn ->
                 TurnView(turn, newest = turn.id == turns.last().id, state = state, controller = controller)
             }
+            item(key = END_KEY) { Spacer(Modifier.size(1.dp)) }
         }
         if (newBelow) {
             Row(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).clip(PillShape)
                     .background(MaterialTheme.nuvio.colors.surfaceElevated)
-                    .clickable { newBelow = false }
+                    // "New reply below" scrolls to it (live check gap 5: it only hid itself).
+                    .clickable {
+                        newBelow = false
+                        scope.launch { list.animateScrollToItem(endIndex) }
+                    }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -98,6 +112,14 @@ internal fun ThreadView(state: AssistantPanelState, controller: AssistantChatCon
             }
         }
     }
+}
+
+private const val END_KEY = "end"
+
+/** When the thread follows new content by itself. Pure (tested): never yank a reader who scrolled up. */
+internal object ThreadScrollPolicy {
+    /** At the bottom already, or the person just sent a message (their own message always brings them down). */
+    fun followNewContent(atBottom: Boolean, working: Boolean, newMessage: Boolean): Boolean = atBottom || (working && newMessage)
 }
 
 @Composable
@@ -118,7 +140,7 @@ private fun TurnView(turn: Turn, newest: Boolean, state: AssistantPanelState, co
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         turn.message?.let { UserBubble(it) }
         when (val reply = turn.reply) {
-            is Reply.Working -> WorkingLine(state.statusLine)
+            is Reply.Working -> WorkingLine(state.statusLine, state.steps)
             is Reply.Answer -> AnswerView(turn.id, reply, state, controller)
             is Reply.Preview -> PreviewView(turn, reply, newest, state, controller)
             is Reply.Question -> QuestionCard(reply, controller)
@@ -154,11 +176,22 @@ private fun UserBubble(text: String) {
     }
 }
 
+/** The step running now, and under it the steps already done this turn (fixed phrases, no user data). */
 @Composable
-private fun WorkingLine(line: String?) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        NuvioLoadingIndicator(size = 18.dp)
-        Text(line ?: "", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.nuvio.colors.textSecondary)
+private fun WorkingLine(line: String?, steps: List<String> = emptyList()) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            NuvioLoadingIndicator(size = 18.dp)
+            Text(line ?: "", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.nuvio.colors.textSecondary)
+        }
+        if (steps.isNotEmpty()) {
+            Text(
+                steps.joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.nuvio.colors.textMuted,
+                modifier = Modifier.padding(start = 28.dp),
+            )
+        }
     }
 }
 
@@ -193,7 +226,7 @@ private fun AnswerView(turnId: String, reply: Reply.Answer, state: AssistantPane
                 QuietLine(AssistantCopy.CUT)
                 QuietButton(AssistantCopy.TRY_AGAIN, onClick = { controller.tryAgain(turnId) })
             }
-            is AnswerPhase.Streaming -> WorkingLine(state.statusLine)
+            is AnswerPhase.Streaming -> WorkingLine(state.statusLine, state.steps)
             AnswerPhase.Complete -> Unit
         }
         if (chips.isNotEmpty()) ChipRow(chips, onChip = controller::chip)

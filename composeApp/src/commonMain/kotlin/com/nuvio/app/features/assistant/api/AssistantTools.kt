@@ -79,7 +79,12 @@ sealed interface ToolCard {
         val collections: List<CollectionPreview>,
     ) : ToolCard
 
-    data class Done(val result: JsonObject) : ToolCard
+    /**
+     * An apply landed. [undo] (D44) is the server-issued inverse — e.g. deleting the collection this apply created —
+     * with its own confirm token, sent only by the Done line's Undo button. Device-only, like any [ApplyCall]. Null:
+     * this change has no Undo.
+     */
+    data class Done(val result: JsonObject, val undo: ApplyCall? = null) : ToolCard
 }
 
 data class CollectionPreview(

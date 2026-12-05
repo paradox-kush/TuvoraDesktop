@@ -30,8 +30,32 @@ object AssistantStatusLine {
             tool == "list_favourites" -> "Reading your favourites…"
             tool == "titles_discover" || tool == "titles_lookup" -> "Finding real titles…"
             tool == "titles_availability" -> "Checking where they play…"
-            tool == "watch_context" -> "Looking at what you watched…"
+            tool == "watch_context" || tool == "watch_history" -> "Looking at what you watched…"
+            tool == "watch_progress" -> "Checking how far you are…"
+            tool == "guide_lookup" -> "Reading the TV guide…"
             else -> THINKING
+        }
+    }
+
+    /** A finished step, for the line of steps under "Working" ("Read your collections · Found real titles"). */
+    fun doneStep(name: String): String? {
+        val tool = name.removePrefix("tuvora_")
+        return when {
+            tool.startsWith("preview_") -> "Worked out the changes"
+            tool in setOf("get_account_overview", "list_devices", "list_addons", "check_health") -> "Checked what you've got"
+            tool in setOf("list_addon_catalogs", "find_filter_values") -> "Looked through your catalogs"
+            tool == "list_collections" || tool == "export_collection" -> "Read your collections"
+            tool == "get_home_layout" -> "Looked at your Home rows"
+            tool in setOf("list_playlists", "list_live_categories", "search_live_channels") -> "Went through your channels"
+            tool == "find_duplicate_channels" -> "Hunted for duplicates"
+            tool == "guide_coverage" -> "Checked the TV guide"
+            tool == "list_favourites" -> "Read your favourites"
+            tool == "titles_discover" || tool == "titles_lookup" -> "Found real titles"
+            tool == "titles_availability" -> "Checked where they play"
+            tool == "watch_history" -> "Looked at what you watched"
+            tool == "watch_progress" -> "Checked how far you are"
+            tool == "guide_lookup" -> "Read the TV guide"
+            else -> null
         }
     }
 

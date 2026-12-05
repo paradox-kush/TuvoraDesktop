@@ -3,6 +3,8 @@ package com.nuvio.app.features.assistant.internal.chat
 import com.nuvio.app.features.assistant.api.AssistantThread
 import com.nuvio.app.features.assistant.api.CollectionPreview
 import com.nuvio.app.features.assistant.api.StoredChat
+import com.nuvio.app.features.assistant.internal.device.GuideSlot
+import com.nuvio.app.features.assistant.internal.device.ProgressAnswer
 
 /** Everything the side panel draws. Built only by [AssistantChatController]; the composables read it and call back. */
 data class AssistantPanelState(
@@ -17,8 +19,14 @@ data class AssistantPanelState(
     val statusLine: String? = null,
     /** Device-only extras of preview turns, by turn id (the real rendering, the surface to refresh). */
     val previews: Map<String, PreviewExtras> = emptyMap(),
-    /** Title art the device's title tools handed out (id → name/poster); empty until those tools exist. */
+    /** Title art the device's title tools handed out (id → name/poster). Device-only. */
     val titles: Map<String, TitleArt> = emptyMap(),
+    /** Programmes `guide_lookup` handed out (id → channel, name, times), for `Guide`. */
+    val programmes: Map<String, GuideSlot> = emptyMap(),
+    /** Progress `watch_progress` handed out (id → season, episode, counts), for `Progress`. */
+    val progressOf: Map<String, ProgressAnswer> = emptyMap(),
+    /** Steps done in the working turn ("Finding real titles"), under the working line. */
+    val steps: List<String> = emptyList(),
     /** Citations of a web-searched answer, by turn id. */
     val sources: Map<String, List<SourceLink>> = emptyMap(),
     val recent: RecentChatsUi = RecentChatsUi.Loading,
@@ -64,6 +72,8 @@ data class PreviewExtras(
     val details: List<String>,
     val surface: String,
     val applyTool: String,
+    /** The apply came back with an Undo (D44); false = this change has none, and the Done line says so. */
+    val undoOffered: Boolean = false,
 )
 
 data class TitleArt(val name: String, val posterUrl: String?)

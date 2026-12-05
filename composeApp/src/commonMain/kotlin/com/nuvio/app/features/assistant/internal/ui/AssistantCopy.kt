@@ -104,6 +104,21 @@ internal object AssistantCopy {
     const val DONE = "Done. It's on all your devices."
     const val DONE_SYNC = "Give the others a moment to sync."
     const val UNDO = "Undo"
+    const val NOW = "Now"
+
+    /** "Season 2 · Episode 4 of 10", "Episode 4", or "40% watched" (all from watch_progress, never the model). */
+    fun progressLine(p: com.nuvio.app.features.assistant.internal.device.ProgressAnswer): String = when {
+        p.finished && p.episode == null -> "Finished"
+        p.season != null && p.episode != null && p.episodesInSeason != null -> "Season ${p.season} · Episode ${p.episode} of ${p.episodesInSeason}"
+        p.season != null && p.episode != null -> "Season ${p.season} · Episode ${p.episode}"
+        else -> "${p.percent}% watched"
+    }
+
+    fun episodesLeft(n: Int): String = when (n) {
+        0 -> "Last episode of the season"
+        1 -> "1 episode left"
+        else -> "$n episodes left"
+    }
     const val UNDO_DONE = "Put back. As you were."
     const val STALE_TITLE = "Something changed while we were looking"
     const val STALE_BODY = "This was edited after the first preview was made — maybe on another device. Here's the fresh version. Nothing has been saved yet."
@@ -126,6 +141,7 @@ internal object AssistantCopy {
         FailureCopy.T7_NOT_IN_REGION -> "That service isn't listed there"
         FailureCopy.T8_TITLE_DATABASE -> "Couldn't reach the title database"
         FailureCopy.G1_SCRAMBLED -> "That answer came out scrambled"
+        FailureCopy.U1_UNDO_CHANGED -> "Couldn't put it back"
     }
 
     fun failureBody(copy: FailureCopy, failure: AssistantFailure?): String = when (copy) {
@@ -145,6 +161,7 @@ internal object AssistantCopy {
         FailureCopy.T7_NOT_IN_REGION -> "So a tab for it would be empty there."
         FailureCopy.T8_TITLE_DATABASE -> "It didn't answer, so there were no real titles to show, and we don't show made-up ones. Nothing was changed."
         FailureCopy.G1_SCRAMBLED -> "ChatGPT replied, but not in a shape Tuvora can draw, and we don't show half an answer as if it were whole. Nothing was changed."
+        FailureCopy.U1_UNDO_CHANGED -> "It changed after you applied it, so Undo would take away more than this change. Nothing was changed; edit it under Collections."
     }
 
     fun action(action: FailureAction): String = when (action) {

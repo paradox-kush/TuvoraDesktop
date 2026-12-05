@@ -3,7 +3,10 @@ package com.nuvio.app.features.assistant.api
 import com.nuvio.app.core.contracts.AssistantPanelHost
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.features.assistant.connection.api.createDesktopChatGptConnection
+import com.nuvio.app.features.assistant.internal.DesktopAssistantPrefs
 import com.nuvio.app.features.assistant.internal.DesktopChatHistoryStore
+import com.nuvio.app.features.assistant.internal.TurnContextPolicy
+import com.nuvio.app.features.assistant.internal.device.DeviceToolRunner
 import com.nuvio.app.features.assistant.internal.chat.AssistantChatController
 import com.nuvio.app.features.assistant.internal.endpoint.KtorAssistantTools
 import com.nuvio.app.features.assistant.internal.ui.AssistantPanelHostImpl
@@ -22,6 +25,7 @@ actual fun createPlatformAssistant(
     activeProfile: StateFlow<AssistantProfile?>,
     refreshSurface: (String) -> Unit,
     session: TuvoraSessionPort,
+    deviceData: AssistantDeviceDataPort,
 ): AssistantPanelHost? {
     val dataDir: Path = DesktopStorage.rootDir
     val http = HttpClient(CIO) {
@@ -33,7 +37,18 @@ actual fun createPlatformAssistant(
         override val activeProfile = activeProfile
         override fun refreshSurface(surface: String) = refreshSurface(surface)
         override fun openInBrowser(url: String) = openInSystemBrowser(url)
+        // The JVM's default locale is the OS's region setting (macOS Region, Windows Region, LANG on Linux).
+        override fun regionCode(): String? = java.util.Locale.getDefault().country
     }
+    val zone = { kotlinx.datetime.TimeZone.currentSystemDefault() }
+    val deviceTools = DeviceToolRunner(
+        data = deviceData,
+        nowMs = System::currentTimeMillis,
+        zone = zone,
+        currentYear = { java.time.LocalDate.now().year },
+        today = { java.time.LocalDate.now().toString() },
+        region = { TurnContextPolicy.regionFromLocale(host.regionCode()) },
+    )
     val controller = AssistantChatController(
         connection = createDesktopChatGptConnection(dataDir),
         tools = KtorAssistantTools(http, session),
@@ -43,6 +58,8 @@ actual fun createPlatformAssistant(
         nowMs = System::currentTimeMillis,
         hourOfDay = { java.time.LocalTime.now().hour },
         newChatId = { UUID.randomUUID().toString() },
+        deviceTools = deviceTools,
+        prefs = DesktopAssistantPrefs(dataDir.resolve("assistant-prefs.json")),
     )
     installToggleShortcut(controller::toggle)
     return AssistantPanelHostImpl(controller)

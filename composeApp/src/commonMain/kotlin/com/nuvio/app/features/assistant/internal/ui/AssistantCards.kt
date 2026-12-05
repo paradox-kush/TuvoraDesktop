@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,13 +130,36 @@ internal fun AnswerBlockView(turnId: String, block: AnswerBlock, state: Assistan
             }
             if (block.hasModelWords) Marker()
         }
-        is AnswerBlock.Guide -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // The guide tool (D36) is not offered yet; slots show by id until it hands out names.
-            block.slots.forEach { Text(state.titles[it]?.name ?: it, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary) }
+        is AnswerBlock.Guide -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Channel, programme and times all come from the stored guide (guide_lookup); the model wrote only ids.
+            block.slots.mapNotNull { state.programmes[it] }.forEach { slot ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${slot.start}–${slot.end}", style = MaterialTheme.typography.labelMedium, color = c.textMuted, modifier = Modifier.width(84.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(slot.title, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(slot.channel, style = MaterialTheme.typography.labelSmall, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (slot.now) Text(AssistantCopy.NOW, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = c.accent)
+                }
+            }
         }
-        is AnswerBlock.Progress -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Rounded.PauseCircle, contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp))
-            Text(state.titles[block.titleId]?.name ?: block.titleId, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+        is AnswerBlock.Progress -> {
+            val p = state.progressOf[block.titleId]
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PosterTile(p?.name.orEmpty(), p?.posterUrl, seed = block.titleId, modifier = Modifier.width(56.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(p?.name ?: block.titleId, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
+                    p?.let { AssistantCopy.progressLine(it) }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    }
+                    if (p != null) {
+                        Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.surfaceElevated)) {
+                            Box(Modifier.fillMaxWidth(p.percent / 100f).height(4.dp).background(c.accent))
+                        }
+                        p.episodesLeft?.let { Text(AssistantCopy.episodesLeft(it), style = MaterialTheme.typography.labelSmall, color = c.textMuted) }
+                    }
+                }
+            }
         }
         AnswerBlock.Sources -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val sources = state.sources[turnId].orEmpty()
@@ -219,7 +244,7 @@ internal fun PreviewView(turn: Turn, reply: Reply.Preview, newest: Boolean, stat
                 if (reply.status == PreviewStatus.UNDONE) StatusWord(Icons.Rounded.Undo, AssistantCopy.UNDONE, null)
                 else StatusWord(Icons.Rounded.CheckCircle, AssistantCopy.APPLIED, null, tint = c.success)
             }
-            DoneLine(turn, reply, controller)
+            DoneLine(turn, reply, state.previews[turn.id], controller)
         }
         PreviewStatus.LIVE, PreviewStatus.APPLYING, PreviewStatus.APPLY_FAILED -> {
             if (reply.notice == PreviewNotice.REFRESHED_AFTER_STALE) {
@@ -334,8 +359,16 @@ private fun SmallCard(caption: String, summary: String?, status: @Composable () 
 
 /** "Done. It's on all your devices." + Undo while it is offered, else where to change it by hand (D44). */
 @Composable
-private fun DoneLine(turn: Turn, reply: Reply.Preview, controller: AssistantChatController) {
+private fun DoneLine(turn: Turn, reply: Reply.Preview, extras: com.nuvio.app.features.assistant.internal.chat.PreviewExtras?, controller: AssistantChatController) {
     val c = MaterialTheme.nuvio.colors
+    // Undo shows until its time is up (D44): one wait to the deadline, no ticking clock.
+    var undoOpen by remember(reply.undoUntilMs) { mutableStateOf(reply.undoUntilMs != null) }
+    LaunchedEffect(reply.undoUntilMs) {
+        val until = reply.undoUntilMs ?: return@LaunchedEffect
+        val left = until - kotlin.time.Clock.System.now().toEpochMilliseconds()
+        if (left > 0) kotlinx.coroutines.delay(left)
+        undoOpen = false
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Check, contentDescription = null, tint = c.success, modifier = Modifier.size(18.dp))
@@ -351,10 +384,16 @@ private fun DoneLine(turn: Turn, reply: Reply.Preview, controller: AssistantChat
                 NuvioLoadingIndicator(size = 16.dp)
                 Text("Putting it back…", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             }
-            reply.undoUntilMs != null && reply.status == PreviewStatus.APPLIED -> QuietButton(AssistantCopy.UNDO, onClick = { controller.undo(turn.id) })
-            reply.status == PreviewStatus.APPLIED -> Text(PreviewCardPolicy.manualRoute(reply.card.kind), style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+            undoOpen && reply.status == PreviewStatus.APPLIED && reply.failure?.copy != com.nuvio.app.features.assistant.api.FailureCopy.U1_UNDO_CHANGED -> QuietButton(AssistantCopy.UNDO, onClick = { controller.undo(turn.id) })
+            reply.status == PreviewStatus.APPLIED -> Text(
+                PreviewCardPolicy.doneFollowUp(reply.card.kind, undoWasOffered = extras?.undoOffered == true),
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textMuted,
+            )
             else -> Unit
         }
+        // A failed Undo (U1, or the server down) says why; the change stays as it was applied.
+        if (reply.status == PreviewStatus.APPLIED) reply.failure?.let { FailureCard(turn.id, it, newest = false, controller = controller, compact = true) }
     }
 }
 

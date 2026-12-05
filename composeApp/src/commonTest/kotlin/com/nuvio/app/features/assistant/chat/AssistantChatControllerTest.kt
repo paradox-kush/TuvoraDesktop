@@ -2,7 +2,16 @@ package com.nuvio.app.features.assistant.chat
 
 import com.nuvio.app.features.assistant.api.ApplyCall
 import com.nuvio.app.features.assistant.api.AnswerBlock
+import com.nuvio.app.features.assistant.api.AssistantDeviceDataPort
 import com.nuvio.app.features.assistant.api.AssistantHostPort
+import com.nuvio.app.features.assistant.api.GuideRead
+import com.nuvio.app.features.assistant.api.WatchProgressFact
+import com.nuvio.app.features.assistant.api.WatchedFact
+import com.nuvio.app.features.assistant.internal.MemoryAssistantPrefs
+import com.nuvio.app.features.assistant.internal.device.DeviceToolRunner
+import kotlinx.datetime.TimeZone
+import kotlinx.serialization.json.Json
+import kotlin.test.assertFalse
 import com.nuvio.app.features.assistant.api.AssistantProfile
 import com.nuvio.app.features.assistant.api.AssistantToolsPort
 import com.nuvio.app.features.assistant.api.ChatHistoryStore
@@ -81,9 +90,11 @@ class AssistantChatControllerTest {
             answers.getOrPut(tool) { ArrayDeque() }.addAll(results)
         }
 
+        val params = mutableMapOf<String, JsonObject>()
+
         override suspend fun manifest(): ToolsResult<ToolManifest> = ToolsResult.Ok(
             ToolManifest(
-                tools = listOf(PREVIEW, APPLY, LIST).map { AssistantFunctionTool(it, "", JsonObject(emptyMap()), false) },
+                tools = listOf(PREVIEW, APPLY, LIST).map { AssistantFunctionTool(it, "", params[it] ?: JsonObject(emptyMap()), false) },
                 rules = "",
                 kinds = mapOf(PREVIEW to ToolKind.PREVIEW, APPLY to ToolKind.APPLY, LIST to ToolKind.READ),
                 version = "1",
@@ -126,9 +137,21 @@ class AssistantChatControllerTest {
         val opened = mutableListOf<String>()
         override fun refreshSurface(surface: String) { refreshed += surface }
         override fun openInBrowser(url: String) { opened += url }
+        override fun regionCode(): String? = "gb"
     }
 
-    private class Rig(scope: TestScope) {
+    private class FakeDeviceData : AssistantDeviceDataPort {
+        var progress = listOf<WatchProgressFact>()
+        override suspend fun titleDatabase(path: String, query: Map<String, String>): String = """{"results":[]}"""
+        override fun titleLanguage() = "en-US"
+        override suspend fun watchProgress() = progress
+        override suspend fun watched() = emptyList<WatchedFact>()
+        override suspend fun guide(query: String?, fromMs: Long, toMs: Long, limit: Int): GuideRead = GuideRead.Failed
+    }
+
+    private class Rig(scope: TestScope, withDevice: Boolean = false) {
+        val device = FakeDeviceData()
+        val prefs = MemoryAssistantPrefs()
         val connection = FakeConnection()
         val tools = FakeTools()
         val history = FakeHistory()
@@ -143,6 +166,10 @@ class AssistantChatControllerTest {
             nowMs = { BASE_MS + scope.testScheduler.currentTime },
             hourOfDay = { 20 },
             newChatId = { "chat-${++ids}" },
+            deviceTools = if (!withDevice) null else DeviceToolRunner(
+                data = device, nowMs = { BASE_MS }, zone = { TimeZone.UTC }, currentYear = { 2026 }, today = { "2026-12-05" }, region = { "GB" },
+            ),
+            prefs = prefs,
         )
         val thread get() = controller.state.value.thread
         val lastReply get() = thread?.turns?.last()?.reply
@@ -329,6 +356,105 @@ class AssistantChatControllerTest {
         rig.controller.openSource("https://example.com/a")
         rig.controller.openSource("javascript:alert(1)")
         assertEquals(listOf("https://example.com/a"), rig.host.opened)
+    }
+
+    // ------------------------------------------------------------------ device facts, consent, undo
+
+    @Test
+    fun `server tool calls get this profile and country without asking`() = runTest {
+        val rig = Rig(this)
+        rig.tools.params[PREVIEW] = Json.parseToJsonElement("""{"type":"object","properties":{"profile":{},"region":{},"name":{}}}""") as JsonObject
+        runCurrent()
+        rig.connection.scripts += callPreview()
+        rig.connection.scripts += textReply
+        rig.tools.answer(PREVIEW, previewResponse("h1", "tok-1"))
+        rig.controller.open()
+        rig.controller.send("Make a rainy Sunday collection")
+        runCurrent()
+        assertEquals(
+            Json.parseToJsonElement("""{"name":"Rainy Sunday","profile":1,"region":"GB"}"""),
+            Json.parseToJsonElement(rig.tools.calls.single().argumentsJson),
+        )
+        assertTrue(rig.connection.requests.first().instructions.contains("never ask which profile or which country"))
+    }
+
+    @Test
+    fun `watch history asks first and the yes is kept for this profile`() = runTest {
+        val rig = Rig(this, withDevice = true)
+        rig.device.progress = listOf(WatchProgressFact("tt1", "movie", "Heat", null, null, null, 50, false, 1))
+        runCurrent()
+        val historyCall = listOf(
+            AssistantStreamEvent.FunctionCall("call-h", "watch_history", "tuvora", "{}"),
+            AssistantStreamEvent.Completed(null),
+        )
+        rig.connection.scripts += historyCall
+        rig.controller.open()
+        rig.controller.send("Something like what I watched")
+        runCurrent()
+        val question = assertIs<Reply.Question>(rig.lastReply)
+        assertEquals(listOf(AssistantChatController.CONSENT_SHARE, AssistantChatController.CONSENT_NOT_NOW), question.choices)
+        assertEquals(1, rig.connection.requests.size, "nothing went to the model before the yes")
+
+        rig.connection.scripts += historyCall
+        rig.connection.scripts += textReply
+        rig.controller.send(AssistantChatController.CONSENT_SHARE)
+        runCurrent()
+        assertTrue(rig.prefs.watchHistoryShared("1"))
+        assertTrue(rig.connection.requests.last().input.any { "Heat" in it.toString() }, "shared after the yes")
+    }
+
+    @Test
+    fun `not now shares nothing for the rest of the chat`() = runTest {
+        val rig = Rig(this, withDevice = true)
+        rig.device.progress = listOf(WatchProgressFact("tt1", "movie", "Heat", null, null, null, 50, false, 1))
+        runCurrent()
+        val historyCall = listOf(
+            AssistantStreamEvent.FunctionCall("call-h", "watch_history", "tuvora", "{}"),
+            AssistantStreamEvent.Completed(null),
+        )
+        rig.connection.scripts += historyCall
+        rig.controller.open()
+        rig.controller.send("Something like what I watched")
+        runCurrent()
+        rig.connection.scripts += historyCall
+        rig.connection.scripts += textReply
+        rig.controller.send(AssistantChatController.CONSENT_NOT_NOW)
+        runCurrent()
+        assertFalse(rig.prefs.watchHistoryShared("1"))
+        assertTrue(rig.connection.requests.none { r -> r.input.any { "Heat" in it.toString() } })
+        assertIs<Reply.Answer>(rig.lastReply)
+    }
+
+    @Test
+    fun `undo sends the server's inverse with its own token and refreshes the surface`() = runTest {
+        val rig = livePreview()
+        val undo = ApplyCall("tuvora_delete_collection", """{"profile":1,"collection":"Rainy Sunday","preview_hash":"u1"}""", "undo-tok", BASE_MS + 15 * 60_000)
+        rig.tools.answer(APPLY, ToolsResult.Ok(ToolCallResponse(APPLY, ToolKind.APPLY, false, "{}", null, null, null, ToolCard.Done(JsonObject(emptyMap()), undo))))
+        rig.tools.answer("tuvora_delete_collection", doneResponse)
+        val turnId = rig.thread!!.turns.last().id
+        rig.controller.apply(turnId)
+        runCurrent()
+        rig.controller.undo(turnId)
+        runCurrent()
+        assertEquals(ToolCall("tuvora_delete_collection", undo.argumentsJson, "undo-tok"), rig.tools.calls.last())
+        assertEquals(PreviewStatus.UNDONE, assertIs<Reply.Preview>(rig.lastReply).status)
+        assertEquals(listOf("collections", "collections"), rig.host.refreshed)
+    }
+
+    @Test
+    fun `an undo the server refuses says the change moved on`() = runTest {
+        val rig = livePreview()
+        val undo = ApplyCall("tuvora_delete_collection", "{}", "undo-tok", BASE_MS + 15 * 60_000)
+        rig.tools.answer(APPLY, ToolsResult.Ok(ToolCallResponse(APPLY, ToolKind.APPLY, false, "{}", null, null, null, ToolCard.Done(JsonObject(emptyMap()), undo))))
+        rig.tools.answer("tuvora_delete_collection", ToolsResult.Ok(ToolCallResponse("tuvora_delete_collection", ToolKind.APPLY, true, "{}", null, "preview_stale", null, null)))
+        val turnId = rig.thread!!.turns.last().id
+        rig.controller.apply(turnId)
+        runCurrent()
+        rig.controller.undo(turnId)
+        runCurrent()
+        val reply = assertIs<Reply.Preview>(rig.lastReply)
+        assertEquals(PreviewStatus.APPLIED, reply.status)
+        assertEquals(FailureCopy.U1_UNDO_CHANGED, reply.failure?.copy)
     }
 
     private companion object {
