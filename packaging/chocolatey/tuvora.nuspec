@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>tuvora</id>
+    <version>__VERSION__</version>
+    <title>Tuvora</title>
+    <authors>Tuvora</authors>
+    <owners>paradox1612</owners>
+    <projectUrl>https://tuvora.co</projectUrl>
+    <iconUrl>https://tuvora.co/icon.png</iconUrl>
+    <licenseUrl>https://github.com/paradox-kush/TuvoraDesktop/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/paradox-kush/TuvoraDesktop</projectSourceUrl>
+    <packageSourceUrl>https://github.com/paradox-kush/TuvoraDesktop</packageSourceUrl>
+    <bugTrackerUrl>https://github.com/paradox-kush/TuvoraDesktop/issues</bugTrackerUrl>
+    <releaseNotes>https://github.com/paradox-kush/TuvoraDesktop/releases/tag/v__VERSION__</releaseNotes>
+    <tags>tuvora iptv iptv-player m3u xtream-codes stalker-portal epg live-tv media-player firetv foss</tags>
+    <summary>Free, open-source IPTV player for your own M3U, Xtream Codes and Stalker playlists.</summary>
+    <description><![CDATA[Tuvora is a free, open-source (GPL-3.0) IPTV and media player. Add an M3U playlist by link or file, an Xtream Codes login or a Stalker portal, and Tuvora sorts it into Live TV, Movies and Series, with a programme guide (EPG), catch-up where the provider supports it, and posters and episode details for movies and series.
+
+It also runs on Android, Android TV, iPhone, iPad, Apple TV, macOS and Linux, with optional free sync of playlists, profiles and watch progress.
+
+Tuvora is a player only. It does not include or sell any channels; you bring your own playlist.]]></description>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>
