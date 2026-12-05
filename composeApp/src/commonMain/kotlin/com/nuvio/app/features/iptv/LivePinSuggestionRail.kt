@@ -1,5 +1,6 @@
 package com.nuvio.app.features.iptv
 
+import com.nuvio.app.core.ui.NuvioActionLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +17,6 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -149,12 +149,16 @@ internal fun LivePinSuggestionRail(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            TextButton(onClick = actions::notNow) {
-                Text(stringResource(Res.string.iptv_pin_suggest_not_now), color = tokens.colors.textSecondary)
-            }
-            TextButton(onClick = onOpenSettings) {
-                Text(stringResource(Res.string.iptv_pin_suggest_turn_off), color = tokens.colors.textMuted)
-            }
+            NuvioActionLabel(
+                text = stringResource(Res.string.iptv_pin_suggest_not_now),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                onClick = actions::notNow,
+            )
+            NuvioActionLabel(
+                text = stringResource(Res.string.iptv_pin_suggest_turn_off),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                onClick = onOpenSettings,
+            )
         }
     }
 }

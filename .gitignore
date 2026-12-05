@@ -33,6 +33,7 @@ AGENTS.md
 
 PERFORMANCE_FINDINGS.md
 scripts/*
+!scripts/design-ratchet/
 !scripts/windows/
 scripts/windows/*
 !scripts/windows/test-player-tls.py

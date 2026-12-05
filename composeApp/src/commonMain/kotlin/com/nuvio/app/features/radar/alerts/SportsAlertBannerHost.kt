@@ -20,12 +20,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +40,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.contracts.SportsAlertsHost
 import com.nuvio.app.core.contracts.SportsGameRequest
 import com.nuvio.app.core.ui.NuvioTokens
+import com.nuvio.app.core.ui.NuvioActionLabel
+import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.isDesktop
 import kotlin.math.roundToInt
@@ -174,14 +173,20 @@ internal fun SportsAlertBanner(
                             )
                         }
                     }
-                    TextButton(onClick = onAction) {
-                        Text(shown.action.label, style = MaterialTheme.typography.labelLarge, color = tokens.colors.accent)
-                    }
-                    // A mouse has no swipe: Desktop gets a visible x.
+                    // Upstream's text-link action (catalog B3), padded to a touch target.
+                    NuvioActionLabel(
+                        text = shown.action.label,
+                        onClick = onAction,
+                        modifier = Modifier.padding(horizontal = NuvioTokens.Space.s8, vertical = NuvioTokens.Space.s8),
+                    )
+                    // A mouse has no swipe: Desktop gets a visible x (upstream's icon button, catalog B4).
                     if (isDesktop) {
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = tokens.colors.textMuted)
-                        }
+                        NuvioIconActionButton(
+                            icon = Icons.Default.Close,
+                            contentDescription = "Dismiss",
+                            tint = tokens.colors.textMuted,
+                            onClick = onDismiss,
+                        )
                     }
                 }
             }

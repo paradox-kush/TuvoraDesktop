@@ -7,13 +7,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.NuvioActionLabel
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import nuvio.composeapp.generated.resources.Res
@@ -66,9 +67,14 @@ internal fun RecordingsFolderCard(controller: RecordingsFolderController) {
                     color = colors.danger,
                 )
             }
-            TextButton(onClick = controller::change, enabled = !choosing) {
-                Text(stringResource(Res.string.recordings_folder_change))
-            }
+            // Upstream's text-link action (catalog B3); dimmed and inert while the folder picker is open.
+            NuvioActionLabel(
+                text = stringResource(Res.string.recordings_folder_change),
+                onClick = if (choosing) null else controller::change,
+                modifier = Modifier
+                    .padding(vertical = NuvioTokens.Space.s8)
+                    .alpha(if (choosing) MaterialTheme.nuvio.opacity.disabled else 1f),
+            )
         }
     }
 }

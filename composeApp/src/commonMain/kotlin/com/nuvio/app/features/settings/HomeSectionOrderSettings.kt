@@ -1,7 +1,7 @@
 package com.nuvio.app.features.settings
 
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,12 +12,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,9 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioActionLabel
+import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeSectionEntry
@@ -100,40 +96,24 @@ internal fun HomeSectionOrderSettings(
                         Surface(shadowElevation = elevation) {
                             Column {
                                 if (index > 0) SettingsGroupDivider(isTablet = isTablet)
+                                // DS fork fix (DR-29): upstream's settings switch row plus upstream's icon button for the drag handle.
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = if (isTablet) 20.dp else 16.dp, vertical = 10.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(end = if (isTablet) 12.dp else 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Text(
-                                            text = homeSectionTitle(entry.id),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = tokens.colors.textPrimary,
-                                            fontWeight = FontWeight.Medium,
-                                        )
-                                        Text(
-                                            text = homeSectionDescription(entry.id),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = tokens.colors.textMuted,
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        SettingsSwitchRow(
+                                            title = homeSectionTitle(entry.id),
+                                            description = homeSectionDescription(entry.id),
+                                            checked = entry.enabled,
+                                            isTablet = isTablet,
+                                            onCheckedChange = { HomeCatalogSettingsRepository.setSectionEnabled(entry.id, it) },
                                         )
                                     }
-                                    Switch(
-                                        checked = entry.enabled,
-                                        onCheckedChange = { HomeCatalogSettingsRepository.setSectionEnabled(entry.id, it) },
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = tokens.colors.onAccent,
-                                            checkedTrackColor = tokens.colors.accent,
-                                            uncheckedThumbColor = tokens.colors.textMuted,
-                                            uncheckedTrackColor = tokens.colors.borderDefault,
-                                        ),
-                                    )
-                                    IconButton(
+                                    NuvioIconActionButton(
+                                        icon = Icons.Rounded.Menu,
+                                        contentDescription = stringResource(Res.string.settings_homescreen_reorder),
+                                        tint = tokens.colors.textMuted,
                                         modifier = with(this@ReorderableItem) {
                                             Modifier.draggableHandle(
                                                 onDragStarted = {
@@ -144,14 +124,7 @@ internal fun HomeSectionOrderSettings(
                                                 },
                                             )
                                         },
-                                        onClick = {},
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Menu,
-                                            contentDescription = stringResource(Res.string.settings_homescreen_reorder),
-                                            tint = tokens.colors.textMuted,
-                                        )
-                                    }
+                                    )
                                 }
                             }
                         }
