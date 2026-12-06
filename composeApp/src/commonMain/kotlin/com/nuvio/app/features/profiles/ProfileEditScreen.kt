@@ -97,6 +97,8 @@ fun ProfileEditScreen(
     var selectedBackgroundId by rememberSaveable { mutableStateOf(currentProfile?.profileBackgroundId) }
     var selectedBackgroundUrl by rememberSaveable { mutableStateOf(currentProfile?.profileBackgroundUrl) }
     var usesPrimaryAddons by rememberSaveable { mutableStateOf(currentProfile?.usesPrimaryAddons ?: false) }
+    var isKids by rememberSaveable { mutableStateOf(currentProfile?.isKids ?: false) }
+    val canChangeKidsFlag = KidsProfilePolicy.canChangeKidsFlag(profileState.activeProfile)
     var isSaving by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
     var isUploading by remember { mutableStateOf(false) }
@@ -176,6 +178,9 @@ fun ProfileEditScreen(
                 usesPrimaryAddons = usesPrimaryAddons,
                 onNameChange = { name = it },
                 onUsesPrimaryAddonsChange = { usesPrimaryAddons = it },
+                isKids = isKids,
+                canChangeKidsFlag = canChangeKidsFlag,
+                onIsKidsChange = { isKids = it },
                 selectedAvatar = visibleAvatarItem,
                 customAvatarUrl = customAvatarUrl,
                 accentColor = previewAccent,
@@ -415,6 +420,7 @@ fun ProfileEditScreen(
                                 avatarId = if (customAvatarUrl == null) selectedAvatarId else null,
                                 avatarUrl = customAvatarUrl,
                                 usesPrimaryAddons = usesPrimaryAddons,
+                                isKids = isKids,
                             )
                         } else {
                             ProfileRepository.updateProfile(
@@ -426,6 +432,7 @@ fun ProfileEditScreen(
                                 profileBackgroundId = selectedBackgroundId,
                                 profileBackgroundUrl = selectedBackgroundUrl,
                                 usesPrimaryAddons = usesPrimaryAddons,
+                                isKids = isKids,
                             )
                         }
                         isSaving = false
@@ -608,6 +615,9 @@ private fun ProfileIdentityCard(
     usesPrimaryAddons: Boolean,
     onNameChange: (String) -> Unit,
     onUsesPrimaryAddonsChange: (Boolean) -> Unit,
+    isKids: Boolean,
+    canChangeKidsFlag: Boolean,
+    onIsKidsChange: (Boolean) -> Unit,
     selectedAvatar: AvatarCatalogItem?,
     customAvatarUrl: String?,
     accentColor: Color,
@@ -733,6 +743,15 @@ private fun ProfileIdentityCard(
                 checked = usesPrimaryAddons,
                 onCheckedChange = onUsesPrimaryAddonsChange,
             )
+
+            ProfileOptionRow(
+                title = stringResource(Res.string.profile_kids),
+                description = stringResource(Res.string.profile_kids_description),
+                checked = isKids,
+                onCheckedChange = onIsKidsChange,
+                enabled = canChangeKidsFlag,
+                note = if (canChangeKidsFlag) null else stringResource(Res.string.profile_kids_locked),
+            )
         }
     }
 }
@@ -744,6 +763,8 @@ private fun ProfileOptionRow(
     description: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+    note: String? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -765,11 +786,19 @@ private fun ProfileOptionRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            note?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Spacer(modifier = Modifier.width(12.dp))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                 checkedTrackColor = MaterialTheme.colorScheme.primary,

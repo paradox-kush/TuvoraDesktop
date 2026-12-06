@@ -56,7 +56,6 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
@@ -252,7 +251,7 @@ object ProfileRepository {
         return try {
             val params = buildJsonObject {
                 put("p_client_max_profiles", MAX_PROFILES)
-                put("p_profiles", json.encodeToJsonElement(profiles))
+                put("p_profiles", encodeProfilePushPayloads(profiles))
                 putSyncOriginClientId()
             }
             SupabaseProvider.client.postgrest.rpc("sync_push_profiles", params)
@@ -284,30 +283,24 @@ object ProfileRepository {
         avatarId: String? = null,
         avatarUrl: String? = null,
         usesPrimaryAddons: Boolean = false,
+        isKids: Boolean = false,
     ): Boolean {
         val existing = _state.value.profiles
         val nextIndex = ((1..MAX_PROFILES).toSet() - existing.map { it.profileIndex }.toSet()).minOrNull()
             ?: return false
 
-        val allPayloads = existing.map { profile ->
-            ProfilePushPayload(
-                profileIndex = profile.profileIndex,
-                name = profile.name,
-                avatarColorHex = profile.avatarColorHex,
-                usesPrimaryAddons = profile.usesPrimaryAddons,
-                usesPrimaryPlugins = profile.usesPrimaryPlugins,
-                avatarId = profile.avatarId,
-                avatarUrl = profile.avatarUrl,
-                profileBackgroundId = profile.profileBackgroundId,
-                profileBackgroundUrl = profile.profileBackgroundUrl,
-            )
-        } + ProfilePushPayload(
+        val allPayloads = existing.map { it.toPushPayload() } + ProfilePushPayload(
             profileIndex = nextIndex,
             name = name,
             avatarColorHex = avatarColorHex,
             usesPrimaryAddons = usesPrimaryAddons,
             avatarId = avatarId,
             avatarUrl = avatarUrl,
+            isKids = KidsProfilePolicy.resolveKidsFlag(
+                active = _state.value.activeProfile,
+                current = false,
+                requested = isKids,
+            ),
         )
 
         return pushProfiles(allPayloads)
@@ -352,7 +345,10 @@ object ProfileRepository {
         profileBackgroundId: String? = null,
         profileBackgroundUrl: String? = null,
         usesPrimaryAddons: Boolean = false,
+        /** Null keeps the profile's current flag. */
+        isKids: Boolean? = null,
     ): Boolean {
+        val activeProfile = _state.value.activeProfile
         val allPayloads = _state.value.profiles.map { profile ->
             if (profile.profileIndex == profileIndex) {
                 ProfilePushPayload(
@@ -364,19 +360,14 @@ object ProfileRepository {
                     avatarUrl = avatarUrl,
                     profileBackgroundId = profileBackgroundId,
                     profileBackgroundUrl = profileBackgroundUrl,
+                    isKids = KidsProfilePolicy.resolveKidsFlag(
+                        active = activeProfile,
+                        current = profile.isKids,
+                        requested = isKids ?: profile.isKids,
+                    ),
                 )
             } else {
-                ProfilePushPayload(
-                    profileIndex = profile.profileIndex,
-                    name = profile.name,
-                    avatarColorHex = profile.avatarColorHex,
-                    usesPrimaryAddons = profile.usesPrimaryAddons,
-                    usesPrimaryPlugins = profile.usesPrimaryPlugins,
-                    avatarId = profile.avatarId,
-                    avatarUrl = profile.avatarUrl,
-                    profileBackgroundId = profile.profileBackgroundId,
-                    profileBackgroundUrl = profile.profileBackgroundUrl,
-                )
+                profile.toPushPayload()
             }
         }
 
@@ -615,21 +606,7 @@ object ProfileRepository {
         // reinstate the very data loss isLocalOnly was added to stop, so fall back to a blank id -
         // it is only local bookkeeping, and pullProfiles overwrites it once an account signs in.
         val localUserId = (AuthRepository.state.value as? AuthState.Authenticated)?.userId.orEmpty()
-        val profiles = payloads.map { p ->
-            NuvioProfile(
-                id = "",
-                userId = localUserId,
-                profileIndex = p.profileIndex,
-                name = p.name,
-                avatarColorHex = p.avatarColorHex,
-                avatarId = p.avatarId,
-                avatarUrl = p.avatarUrl,
-                profileBackgroundId = p.profileBackgroundId,
-                profileBackgroundUrl = p.profileBackgroundUrl,
-                usesPrimaryAddons = p.usesPrimaryAddons,
-                usesPrimaryPlugins = p.usesPrimaryPlugins,
-            )
-        }.sortedBy { it.profileIndex }
+        val profiles = payloads.map { it.toLocalProfile(localUserId) }.sortedBy { it.profileIndex }
         _state.value = _state.value.copy(
             profiles = profiles,
             isLoaded = true,
