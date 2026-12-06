@@ -144,7 +144,7 @@ private fun PlanNotice(email: String?, controller: AssistantChatController) {
 
 /** Assistant settings (§4.6): the one switch for watch data. Consent itself was given at connect. */
 @Composable
-internal fun SettingsScreen(state: AssistantPanelState, controller: AssistantChatController) {
+internal fun SettingsScreen(state: AssistantPanelState, controller: AssistantChatController, onConnectTv: (() -> Unit)? = null) {
     val c = MaterialTheme.nuvio.colors
     Column(Modifier.fillMaxSize().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -153,6 +153,12 @@ internal fun SettingsScreen(state: AssistantPanelState, controller: AssistantCha
                 Body(AssistantCopy.SETTINGS_WATCH_BODY, muted = true)
             }
             androidx.compose.material3.Switch(checked = state.watchSharingOn, onCheckedChange = controller::setWatchSharing)
+        }
+        if (onConnectTv != null) {
+            Column(Modifier.fillMaxWidth().clip(MaterialTheme.nuvio.shapes.compactCard).clickable(onClick = onConnectTv).padding(vertical = 4.dp)) {
+                Text(AssistantCopy.CONNECT_A_TV, style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+                Body(com.nuvio.app.features.assistant.internal.tvconnect.TvConnectCopy.SETTINGS_ROW_BODY, muted = true)
+            }
         }
     }
 }

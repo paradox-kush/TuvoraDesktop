@@ -3,6 +3,8 @@ package com.nuvio.app
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.rpc
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import com.nuvio.app.features.common.lifecycle.FeatureRegistry
@@ -128,6 +130,7 @@ fun registerFeatureContributions() {
         refreshSurface = AssistantWiring::refreshSurface,
         session = AssistantWiring.session,
         deviceData = AssistantWiring.deviceData,
+        tvRelay = AssistantWiring.tvRelay,
     )?.let { com.nuvio.app.core.contracts.AssistantPanelAccess.register(it) }
     FeatureRegistry.markInitialized()
 }
@@ -201,6 +204,45 @@ private object AssistantWiring {
         }.getOrDefault(false)
 
         override fun webBaseUrl(): String = com.nuvio.app.features.iptv.ProviderSetupConfig.webBaseUrl
+    }
+
+    /** "Connect a TV": this account's pairing relay (RPCs scoped to the signed-in Tuvora user). Transport only. */
+    val tvRelay = object : com.nuvio.app.features.assistant.api.TvPairingRelayPort {
+        private val wire = com.nuvio.app.features.assistant.api.TvPairingRelayWire
+
+        private fun failure(e: Throwable): com.nuvio.app.features.assistant.api.RelayResult.Failed {
+            val status = generateSequence(e) { it.cause }.filterIsInstance<io.github.jan.supabase.exceptions.RestException>().firstOrNull()?.statusCode
+            return com.nuvio.app.features.assistant.api.RelayResult.Failed(
+                if (status == 401 || status == 403) com.nuvio.app.features.assistant.api.RelayFailure.NOT_SIGNED_IN
+                else com.nuvio.app.features.assistant.api.RelayFailure.UNREACHABLE,
+            )
+        }
+
+        override suspend fun listOpen(): com.nuvio.app.features.assistant.api.RelayResult<List<com.nuvio.app.features.assistant.api.OpenTvPairing>> = try {
+            val rows = com.nuvio.app.core.network.SupabaseProvider.client.postgrest.rpc(wire.LIST_OPEN)
+                .decodeList<com.nuvio.app.features.assistant.api.TvPairingRelayWire.OpenRow>()
+            com.nuvio.app.features.assistant.api.RelayResult.Ok(wire.openPairings(rows))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            failure(e)
+        }
+
+        override suspend fun deliver(pairingId: String, envelope: String): com.nuvio.app.features.assistant.api.RelayResult<com.nuvio.app.features.assistant.api.DeliverStatus> = try {
+            val rows = com.nuvio.app.core.network.SupabaseProvider.client.postgrest.rpc(
+                wire.DELIVER,
+                kotlinx.serialization.json.buildJsonObject {
+                    put("p_id", kotlinx.serialization.json.JsonPrimitive(pairingId))
+                    put("p_envelope", kotlinx.serialization.json.JsonPrimitive(envelope))
+                },
+            ).decodeList<com.nuvio.app.features.assistant.api.TvPairingRelayWire.StatusRow>()
+            wire.deliverStatus(rows)?.let { com.nuvio.app.features.assistant.api.RelayResult.Ok(it) }
+                ?: com.nuvio.app.features.assistant.api.RelayResult.Failed(com.nuvio.app.features.assistant.api.RelayFailure.UNREACHABLE)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            failure(e)
+        }
     }
 
     /**

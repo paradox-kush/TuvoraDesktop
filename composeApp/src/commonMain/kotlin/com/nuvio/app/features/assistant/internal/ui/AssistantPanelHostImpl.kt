@@ -56,7 +56,11 @@ import kotlinx.coroutines.flow.StateFlow
  * The app's content always sits in the same composition slot (the first child of one Row), so opening, resizing or
  * closing the panel never recreates the screen behind it — Home keeps its scroll and the player keeps playing.
  */
-internal class AssistantPanelHostImpl(private val controller: AssistantChatController) : AssistantPanelHost {
+internal class AssistantPanelHostImpl(
+    private val controller: AssistantChatController,
+    /** "Connect a TV" (Settings); null = the row is not offered. */
+    private val tvConnect: com.nuvio.app.features.assistant.internal.tvconnect.TvConnectController? = null,
+) : AssistantPanelHost {
     override val isOpen: StateFlow<Boolean> get() = controller.isOpen
 
     override fun toggle() = controller.toggle()
@@ -97,7 +101,7 @@ internal class AssistantPanelHostImpl(private val controller: AssistantChatContr
         ) {
             // Laid out at the panel's full width while it slides, so text never reflows mid-animation.
             Box(Modifier.width(maxOf(width, AssistantPanelSizing.MIN_WIDTH_DP.dp)).fillMaxHeight()) {
-                AssistantPanel(state, controller)
+                AssistantPanel(state, controller, tvConnect = tvConnect)
             }
         }
     }

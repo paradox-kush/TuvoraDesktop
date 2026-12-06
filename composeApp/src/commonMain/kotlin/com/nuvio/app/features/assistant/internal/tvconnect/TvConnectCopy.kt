@@ -8,6 +8,7 @@ import com.nuvio.app.features.assistant.internal.pairing.PairingCodes
  * and OWNER-TO-CONFIRM: no source fixes these words yet. DR-46 (what happened + Retry), DR-49 (no jokes).
  */
 internal object TvConnectCopy {
+    const val SETTINGS_ROW_BODY = "Give a TV its own ChatGPT connection, using this computer for the sign-in."
     const val INTRO = "Pick the TV that is showing a code, or type the code. This gives the TV its own ChatGPT connection."
     const val NONE_OPEN_TITLE = "No TV is waiting"
     const val NONE_OPEN_BODY = "On your TV, open Ask and choose Connect ChatGPT. It shows a code. Then check again here."

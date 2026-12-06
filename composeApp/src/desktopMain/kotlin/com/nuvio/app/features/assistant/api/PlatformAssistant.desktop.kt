@@ -3,6 +3,9 @@ package com.nuvio.app.features.assistant.api
 import com.nuvio.app.core.contracts.AssistantPanelHost
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.features.assistant.connection.api.createDesktopChatGptConnection
+import com.nuvio.app.features.assistant.connection.api.createDesktopTvAuthorizer
+import com.nuvio.app.features.assistant.connection.internal.JvmPairingCrypto
+import com.nuvio.app.features.assistant.internal.tvconnect.TvConnectController
 import com.nuvio.app.features.assistant.internal.DesktopAssistantPrefs
 import com.nuvio.app.features.assistant.internal.DesktopChatHistoryStore
 import com.nuvio.app.features.assistant.internal.TurnContextPolicy
@@ -26,6 +29,7 @@ actual fun createPlatformAssistant(
     refreshSurface: (String) -> Unit,
     session: TuvoraSessionPort,
     deviceData: AssistantDeviceDataPort,
+    tvRelay: TvPairingRelayPort,
 ): AssistantPanelHost? {
     val dataDir: Path = DesktopStorage.rootDir
     val http = HttpClient(CIO) {
@@ -62,7 +66,14 @@ actual fun createPlatformAssistant(
         prefs = DesktopAssistantPrefs(dataDir.resolve("assistant-prefs.json")),
     )
     installToggleShortcut(controller::toggle)
-    return AssistantPanelHostImpl(controller)
+    val tvConnect = TvConnectController(
+        relay = tvRelay,
+        authorizer = createDesktopTvAuthorizer(dataDir),
+        crypto = JvmPairingCrypto(),
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+        nowMs = System::currentTimeMillis,
+    )
+    return AssistantPanelHostImpl(controller, tvConnect)
 }
 
 /**

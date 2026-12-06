@@ -71,7 +71,8 @@ internal class TvConnectController(
     private val authorizer: TvAuthorizer,
     private val crypto: PairingCrypto,
     private val scope: CoroutineScope,
-    private val nowMs: () -> Long,
+    /** The clock the page's deadlines are measured on (also read by the screen's own wait backstop). */
+    val nowMs: () -> Long,
     private val retryDelaysMs: List<Long> = listOf(1_000, 3_000),
 ) {
     private val _step = MutableStateFlow<TvConnectStep>(TvConnectStep.Listing(BoundedLoad.begin(LoadSurface.SETTINGS, nowMs())))
