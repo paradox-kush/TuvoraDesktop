@@ -48,11 +48,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1242,8 +1240,15 @@ fun LiveTvScreen(
         // otherwise the guide below would never get a chance to render.
         var toggledFullscreen by remember { mutableStateOf(false) }
         val wideWindow = maxWidth > maxHeight
-        val fullscreen =
-            if (LiveTvFullscreenFollowsWindowAspect) wideWindow else toggledFullscreen
+        // B184: a large screen cannot be made to rotate on request, so fullscreen is a manual mode there (always, on desktop).
+        val largeScreen = LiveTvFullscreenPolicy.isLargeScreen(minOf(maxWidth, maxHeight).value)
+        val manualFullscreen = LiveTvFullscreenPolicy.isManual(LiveTvFullscreenFollowsWindowAspect, largeScreen)
+        val fullscreen = LiveTvFullscreenPolicy.fullscreen(
+            followsAspect = LiveTvFullscreenFollowsWindowAspect,
+            isLargeScreen = largeScreen,
+            wideWindow = wideWindow,
+            manualFullscreen = toggledFullscreen,
+        )
         val dockedPlayerHeight = maxHeight * DOCKED_PLAYER_HEIGHT_FRACTION
         // One deadline per resolved source attempt, cancelled on switch/Retry/screen exit.
         // Startup failures have their own latch so they never enter the token-refresh loop.
@@ -1391,24 +1396,8 @@ fun LiveTvScreen(
         val backupPlaying = failover.backupShown(currentContentId)
 
         fun setFullscreen(enabled: Boolean) {
-            if (LiveTvFullscreenFollowsWindowAspect) manualOrientation = enabled
-            else toggledFullscreen = enabled
-        }
-
-        // B184: where fullscreen rides on the window rotating (iPad, Android large screens) a refused rotation left Back
-        // dead; after a settle window a still-wide window leaves the screen. Desktop toggles fullscreen itself, so this
-        // never arms there.
-        var exitRequests by remember { mutableIntStateOf(0) }
-        val stillFullscreen by rememberUpdatedState(fullscreen)
-        val leaveScreen by rememberUpdatedState(onBack)
-        LaunchedEffect(exitRequests) {
-            if (exitRequests == 0) return@LaunchedEffect
-            delay(LiveTvBackPolicy.EXIT_SETTLE_MS)
-            if (LiveTvBackPolicy.afterExitSettled(stillFullscreen) == LiveTvBackPolicy.Action.LeaveScreen) leaveScreen()
-        }
-        fun exitFullscreenOrLeave() {
-            setFullscreen(false)
-            if (LiveTvFullscreenFollowsWindowAspect) exitRequests++
+            if (manualFullscreen) toggledFullscreen = enabled
+            else manualOrientation = enabled
         }
 
         // Back in fullscreen exits fullscreen instead of leaving the screen.
@@ -1417,7 +1406,7 @@ fun LiveTvScreen(
         // Compose overlay's back button is buried under the native video layer (see the player
         // surface below), so without this there is no keyboard way off the screen either.
         PlatformBackHandler(enabled = fullscreen || !LiveTvFullscreenFollowsWindowAspect) {
-            if (LiveTvBackPolicy.onBack(fullscreen) == LiveTvBackPolicy.Action.ExitFullscreen) exitFullscreenOrLeave() else onBack()
+            if (LiveTvFullscreenPolicy.onBack(fullscreen) == LiveTvFullscreenPolicy.BackAction.ExitFullscreen) setFullscreen(false) else onBack()
         }
         // Immersive mode hides the system bars, so on a phone it belongs to fullscreen alone. On
         // desktop it is only a display-sleep inhibitor and docked is the normal way to watch, so
