@@ -505,6 +505,31 @@ object ProfileRepository {
         }
     }
 
+    /**
+     * Guardian-PIN check for the profile-management gate ([ProfileEditGate]). Unlike [verifyPin] it
+     * never falls back to the offline cache and never turns an error into an answer: any failure is
+     * [PinCheckOutcome.Error], which keeps management shut. Wrong PIN and server lockout come back as
+     * the RPC's own `{unlocked, retry_after_seconds}`.
+     */
+    suspend fun checkPinForProfileManagement(profileIndex: Int, pin: String): PinCheckOutcome {
+        if (AuthRepository.state.value !is AuthState.Authenticated) return PinCheckOutcome.Error
+        return try {
+            val params = buildJsonObject {
+                put("p_profile_id", profileIndex)
+                put("p_pin", pin)
+            }
+            val result = SupabaseProvider.client.postgrest.rpc("verify_profile_pin", params)
+                .decodeAs<PinVerifyResult>()
+            if (result.unlocked) rememberVerifiedPin(profileIndex = profileIndex, pin = pin)
+            PinCheckOutcome.Answered(result)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            log.e(e) { "Failed to check pin for profile management" }
+            PinCheckOutcome.Error
+        }
+    }
+
     suspend fun setPin(profileIndex: Int, pin: String, currentPin: String? = null): PinVerifyResult {
         if (AuthRepository.state.value !is AuthState.Authenticated) {
             return PinVerifyResult(unlocked = false, message = getString(Res.string.profile_pin_set_requires_internet))

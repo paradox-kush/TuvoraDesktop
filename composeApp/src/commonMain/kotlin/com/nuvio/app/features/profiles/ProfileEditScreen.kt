@@ -105,6 +105,14 @@ fun ProfileEditScreen(
     var usesPrimaryAddons by rememberSaveable { mutableStateOf(currentProfile?.usesPrimaryAddons ?: false) }
     var isKids by rememberSaveable { mutableStateOf(currentProfile?.isKids ?: false) }
     val canChangeKidsFlag = KidsProfilePolicy.canChangeKidsFlag(editorActiveProfile)
+    // Judge the hint on the account as it would be saved, so it shows while a first kids profile is
+    // being set up, not only after.
+    val showNoPinHint = remember(profileState.profiles, currentProfile?.profileIndex, isKids) {
+        val asSaved = profileState.profiles.map {
+            if (it.profileIndex == currentProfile?.profileIndex) it.copy(isKids = isKids) else it
+        } + listOfNotNull(NuvioProfile(isKids = true).takeIf { currentProfile == null && isKids })
+        ProfileEditGatePolicy.noPinHint(asSaved)
+    }
     var isSaving by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
     var isUploading by remember { mutableStateOf(false) }
@@ -186,6 +194,7 @@ fun ProfileEditScreen(
                 onUsesPrimaryAddonsChange = { usesPrimaryAddons = it },
                 isKids = isKids,
                 canChangeKidsFlag = canChangeKidsFlag,
+                showNoPinHint = showNoPinHint,
                 onIsKidsChange = { isKids = it },
                 selectedAvatar = visibleAvatarItem,
                 customAvatarUrl = customAvatarUrl,
@@ -625,6 +634,7 @@ private fun ProfileIdentityCard(
     onUsesPrimaryAddonsChange: (Boolean) -> Unit,
     isKids: Boolean,
     canChangeKidsFlag: Boolean,
+    showNoPinHint: Boolean,
     onIsKidsChange: (Boolean) -> Unit,
     selectedAvatar: AvatarCatalogItem?,
     customAvatarUrl: String?,
@@ -758,7 +768,10 @@ private fun ProfileIdentityCard(
                 checked = isKids,
                 onCheckedChange = onIsKidsChange,
                 enabled = canChangeKidsFlag,
-                note = if (canChangeKidsFlag) null else stringResource(Res.string.profile_kids_locked),
+                note = listOfNotNull(
+                    if (canChangeKidsFlag) null else stringResource(Res.string.profile_kids_locked),
+                    if (showNoPinHint) stringResource(Res.string.profile_kids_no_pin_hint) else null,
+                ).joinToString("\n").ifEmpty { null },
             )
         }
     }

@@ -58,6 +58,7 @@ import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.profiles.NuvioProfile
+import com.nuvio.app.features.profiles.ProfileEditGate
 import com.nuvio.app.features.profiles.ProfileEditScreen
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.profiles.ProfileSelectionScreen
@@ -181,6 +182,15 @@ internal fun AppGate(
 
     var gateScreen by rememberSaveable { mutableStateOf(AppGateScreen.Loading.name) }
     var editingProfile by remember { mutableStateOf<NuvioProfile?>(null) }
+    // Profile-management PIN gate. Lives here (not in the picker) so an unlock survives the trip
+    // picker -> editor -> picker, and is dropped when the user leaves management for the app.
+    val profileEditGateScope = rememberCoroutineScope()
+    val profileEditGate = remember(profileEditGateScope) {
+        ProfileEditGate(
+            scope = profileEditGateScope,
+            check = { profileIndex, pin -> ProfileRepository.checkPinForProfileManagement(profileIndex, pin) },
+        )
+    }
     var autoSkipProfileSelection by rememberSaveable { mutableStateOf(false) }
     var pendingProfileSwitch by remember { mutableStateOf<PendingProfileSwitch?>(null) }
 
@@ -248,6 +258,12 @@ internal fun AppGate(
         if (renderMainContent || appGateController == null) return@LaunchedEffect
         nativeProfileSwitcherController?.requestedManageProfiles?.collect {
             appGateController.requestProfileSelection()
+        }
+    }
+
+    LaunchedEffect(gateScreen) {
+        if (gateScreen != AppGateScreen.ProfileSelection.name && gateScreen != AppGateScreen.ProfileEdit.name) {
+            profileEditGate.lock()
         }
     }
 
@@ -642,6 +658,7 @@ internal fun AppGate(
                     onBack?.invoke()
                 }
                 ProfileSelectionScreen(
+                    editGate = profileEditGate,
                     onProfileSelected = { profile ->
                         if (
                             !profileSelectionLoading &&
