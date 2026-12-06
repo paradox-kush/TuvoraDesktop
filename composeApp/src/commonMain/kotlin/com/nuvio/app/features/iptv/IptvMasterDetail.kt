@@ -135,7 +135,10 @@ internal fun IptvMasterDetail(
         LaunchedEffect(completion) {
             NuvioToastController.show(toast)
             val plan = SetupCompletionNavigation.plan(completion, fromAddPage = true)
-            if (plan.openDetailsKey != null) IptvSettingsPane.select(plan.openDetailsKey) else IptvSettingsPane.closeAdd()
+            // DR-40: a redeemed code lands on the new playlist's Live TV tab, like an added playlist.
+            IptvSettingsPane.closeAdd()
+            (SetupCompletionNavigation.destination(plan) as? AfterSaveDestination.LiveTv)
+                ?.let { com.nuvio.app.navigation.IptvHubRequest.request(it.accountId) }
             setupController.finish()
         }
     }

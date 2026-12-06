@@ -452,6 +452,14 @@ class SetupCodeControllerTest {
     }
 
     @Test
+    fun `a redeemed setup code lands on the new playlist's Live TV`() {
+        val plan = SetupCompletionNavigation.plan(done(1), fromAddPage = true)
+        assertEquals(AfterSaveDestination.LiveTv("key-1"), SetupCompletionNavigation.destination(plan))
+        val other = SetupCompletionNavigation.plan(done(3, key = null), fromAddPage = true)
+        assertEquals(AfterSaveDestination.BackToList, SetupCompletionNavigation.destination(other), "another profile's playlist")
+    }
+
+    @Test
     fun `a redeem into another profile ends on the IPTV list because its details cannot open here`() {
         val plan = SetupCompletionNavigation.plan(done(3, key = null), fromAddPage = true)
         assertEquals(SetupCompletionPlan(pops = 2, openDetailsKey = null), plan)

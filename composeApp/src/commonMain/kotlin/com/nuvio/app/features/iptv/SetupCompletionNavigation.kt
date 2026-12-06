@@ -12,6 +12,10 @@ internal data class SetupCompletionPlan(val pops: Int, val openDetailsKey: Strin
 internal object SetupCompletionNavigation {
     fun plan(completion: SetupCompletion, fromAddPage: Boolean): SetupCompletionPlan =
         SetupCompletionPlan(pops = if (fromAddPage) 2 else 1, openDetailsKey = completion.openPlaylistKey)
+
+    /** DR-40: where the redeem lands: the new playlist's Live TV tab, or the list when its details cannot open here. */
+    fun destination(plan: SetupCompletionPlan): AfterSaveDestination =
+        plan.openDetailsKey?.let { AfterSaveDestination.LiveTv(it) } ?: AfterSaveDestination.BackToList
 }
 
 /** How the preview page was reached, set by whoever opens it (a plain flag: pages are not given arguments). */
