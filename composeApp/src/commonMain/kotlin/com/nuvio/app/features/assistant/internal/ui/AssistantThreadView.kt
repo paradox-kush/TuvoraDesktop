@@ -80,22 +80,25 @@ internal fun ThreadView(state: AssistantPanelState, controller: AssistantChatCon
     }
     LaunchedEffect(atBottom) { if (atBottom) newBelow = false }
 
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = list,
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 8.dp, bottom = 8.dp),
-        ) {
-            if (thread?.earlierTurnsRemoved == true) {
-                item(key = "trimmed") { QuietLine(AssistantCopy.TRIMMED) }
+    ThreadWithNewReplyLine(
+        showLine = newBelow,
+        thread = {
+            LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 8.dp, bottom = 8.dp),
+            ) {
+                if (thread?.earlierTurnsRemoved == true) {
+                    item(key = "trimmed") { QuietLine(AssistantCopy.TRIMMED) }
+                }
+                items(turns, key = { it.id }) { turn ->
+                    TurnView(turn, newest = turn.id == turns.last().id, state = state, controller = controller)
+                }
+                item(key = END_KEY) { Spacer(Modifier.size(1.dp)) }
             }
-            items(turns, key = { it.id }) { turn ->
-                TurnView(turn, newest = turn.id == turns.last().id, state = state, controller = controller)
-            }
-            item(key = END_KEY) { Spacer(Modifier.size(1.dp)) }
-        }
-        if (newBelow) {
+        },
+        line = {
             // "New reply below" scrolls to it (live check gap 5: it only hid itself). Upstream's chip (C5).
             ChipPill(
                 AssistantCopy.NEW_REPLY_BELOW,
@@ -103,13 +106,26 @@ internal fun ThreadView(state: AssistantPanelState, controller: AssistantChatCon
                     newBelow = false
                     scope.launch { list.animateScrollToItem(endIndex) }
                 },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = NuvioTokens.Space.s6),
             )
-        }
-    }
+        },
+    )
 }
 
 private const val END_KEY = "end"
+
+/**
+ * The thread, with the "New reply below" line on its own row under it, just above the composer (PATTERN §2). Never an
+ * overlay: floating over the thread it covered the newest card's buttons (live check 12-06b). Tested.
+ */
+@Composable
+internal fun ThreadWithNewReplyLine(showLine: Boolean, thread: @Composable () -> Unit, line: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) { thread() }
+        if (showLine) {
+            Box(Modifier.fillMaxWidth().padding(top = NuvioTokens.Space.s6), contentAlignment = Alignment.Center) { line() }
+        }
+    }
+}
 
 /** When the thread follows new content by itself. Pure (tested): never yank a reader who scrolled up. */
 internal object ThreadScrollPolicy {
