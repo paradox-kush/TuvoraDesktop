@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -95,8 +96,15 @@ internal fun AssistantPanel(state: AssistantPanelState, controller: AssistantCha
                     onKeep = controller::showRecentChats,
                 )
                 state.screen == PanelScreen.RecentChats -> RecentChatsScreen(state, controller)
+                state.screen == PanelScreen.Settings -> SettingsScreen(state, controller)
                 !connected -> ConnectScreens(state, controller)
-                else -> ThreadView(state, controller)
+                else -> Column(Modifier.fillMaxSize()) {
+                    if (state.dataNoticeBanner) {
+                        DataNoticeBanner(controller)
+                        Spacer(Modifier.size(8.dp))
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth()) { ThreadView(state, controller) }
+                }
             }
         }
         if (connected && state.screen == PanelScreen.Chat) {
@@ -119,9 +127,9 @@ private fun AssistantPanelState.recentCount(): Int =
 private fun PanelHeader(state: AssistantPanelState, controller: AssistantChatController) {
     val c = MaterialTheme.nuvio.colors
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (state.screen == PanelScreen.RecentChats) {
+        if (state.screen == PanelScreen.RecentChats || state.screen == PanelScreen.Settings) {
             HeaderIcon(Icons.AutoMirrored.Rounded.ArrowBack, AssistantCopy.BACK_TO_CHAT, controller::backToChat)
-            Text(AssistantCopy.RECENT_CHATS, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = c.textPrimary)
+            Text(if (state.screen == PanelScreen.Settings) AssistantCopy.SETTINGS else AssistantCopy.RECENT_CHATS, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = c.textPrimary)
         } else {
             Text(AssistantCopy.PANEL_TITLE, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = c.textPrimary)
         }
@@ -129,6 +137,7 @@ private fun PanelHeader(state: AssistantPanelState, controller: AssistantChatCon
         if (state.connection is ConnectionUi.SignedIn && state.screen == PanelScreen.Chat) {
             HeaderIcon(Icons.Rounded.Add, AssistantCopy.NEW_CHAT, controller::newChat)
             HeaderIcon(Icons.Rounded.History, AssistantCopy.RECENT_CHATS, controller::showRecentChats)
+            HeaderIcon(Icons.Rounded.Settings, AssistantCopy.SETTINGS, controller::showSettings)
         }
         HeaderIcon(
             if (state.fullWidth) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,

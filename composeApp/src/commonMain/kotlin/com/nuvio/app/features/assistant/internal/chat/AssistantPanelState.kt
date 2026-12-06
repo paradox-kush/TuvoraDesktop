@@ -34,6 +34,10 @@ data class AssistantPanelState(
     val greeting: String = "",
     /** After E2: "Limit reached · Manage usage" replaces the plan line (§6 "Usage indicator"). */
     val limitReached: Boolean = false,
+    /** The one-time data-use banner for a connection made before the connect notice named it (§4.6). */
+    val dataNoticeBanner: Boolean = false,
+    /** Assistant settings › "Use this profile's watch history" as last read. */
+    val watchSharingOn: Boolean = true,
     /** One line shown at the foot of the panel for a few seconds ("Saved", "Deleted."). */
     val toast: String? = null,
 )
@@ -65,7 +69,7 @@ sealed interface ConnectionUi {
 
 enum class ConnectFailure { CANCELLED, TIMED_OUT, NOT_ELIGIBLE, PORT_IN_USE, BROWSER_UNAVAILABLE, NO_SECURE_STORAGE, FAILED }
 
-enum class PanelScreen { Chat, RecentChats, ConfirmDeleteChats, ConfirmDisconnect }
+enum class PanelScreen { Chat, RecentChats, ConfirmDeleteChats, ConfirmDisconnect, Settings }
 
 data class PreviewExtras(
     val collections: List<CollectionPreview>,

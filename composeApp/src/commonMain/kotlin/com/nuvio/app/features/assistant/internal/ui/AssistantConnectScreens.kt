@@ -129,9 +129,42 @@ private fun PlanNotice(email: String?, controller: AssistantChatController) {
     val c = MaterialTheme.nuvio.colors
     Title(AssistantCopy.PLAN_NOTICE_TITLE)
     Body(AssistantCopy.PLAN_NOTICE_BODY)
+    Body(AssistantCopy.DATA_NOTICE)
     if (email != null) Text("${AssistantCopy.SIGNED_IN_AS} $email", style = MaterialTheme.typography.labelMedium, color = c.textMuted)
     NuvioPrimaryButton(AssistantCopy.GOT_IT, onClick = controller::dismissPlanNotice)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { LinkText(AssistantCopy.MANAGE_USAGE, controller::openManageUsage) }
+}
+
+/** Assistant settings (§4.6): the one switch for watch data. Consent itself was given at connect. */
+@Composable
+internal fun SettingsScreen(state: AssistantPanelState, controller: AssistantChatController) {
+    val c = MaterialTheme.nuvio.colors
+    Column(Modifier.fillMaxSize().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(AssistantCopy.SETTINGS_WATCH_TITLE, style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+                Body(AssistantCopy.SETTINGS_WATCH_BODY, muted = true)
+            }
+            androidx.compose.material3.Switch(checked = state.watchSharingOn, onCheckedChange = controller::setWatchSharing)
+        }
+    }
+}
+
+/** The one-time data-use notice for a connection made before the connect screen named it (§4.6). Not per question. */
+@Composable
+internal fun DataNoticeBanner(controller: AssistantChatController) {
+    val c = MaterialTheme.nuvio.colors
+    Column(
+        Modifier.fillMaxWidth().background(c.surfaceCard, RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(AssistantCopy.DATA_NOTICE_BANNER_TITLE, style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+        Body(AssistantCopy.DATA_NOTICE, muted = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            LinkText(AssistantCopy.GOT_IT, controller::dismissDataNotice)
+            LinkText(AssistantCopy.SETTINGS, controller::showSettings)
+        }
+    }
 }
 
 /** Recent chats on this computer, for this profile (D41): first message and date; delete one; Delete chats. */

@@ -9,6 +9,7 @@ import com.nuvio.app.features.assistant.api.WatchProgressFact
 import com.nuvio.app.features.assistant.api.WatchedFact
 import com.nuvio.app.features.assistant.internal.MemoryAssistantPrefs
 import com.nuvio.app.features.assistant.internal.device.DeviceToolRunner
+import com.nuvio.app.features.assistant.internal.device.WatchSharingPolicy
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.Json
 import kotlin.test.assertFalse
@@ -379,50 +380,83 @@ class AssistantChatControllerTest {
     }
 
     @Test
-    fun `watch history asks first and the yes is kept for this profile`() = runTest {
+    fun `a history question on a connected account runs the tool with no consent card`() = runTest {
         val rig = Rig(this, withDevice = true)
+        rig.connection.status = ConnectionStatus.SignedOut
         rig.device.progress = listOf(WatchProgressFact("tt1", "movie", "Heat", null, null, null, 50, false, 1))
         runCurrent()
-        val historyCall = listOf(
+        rig.controller.open()
+        rig.controller.connect()
+        runCurrent()
+        rig.controller.dismissPlanNotice()
+        rig.connection.scripts += listOf(
             AssistantStreamEvent.FunctionCall("call-h", "watch_history", "tuvora", "{}"),
             AssistantStreamEvent.Completed(null),
         )
-        rig.connection.scripts += historyCall
-        rig.controller.open()
+        rig.connection.scripts += textReply
         rig.controller.send("Something like what I watched")
         runCurrent()
-        val question = assertIs<Reply.Question>(rig.lastReply)
-        assertEquals(listOf(AssistantChatController.CONSENT_SHARE, AssistantChatController.CONSENT_NOT_NOW), question.choices)
-        assertEquals(1, rig.connection.requests.size, "nothing went to the model before the yes")
+        assertIs<Reply.Answer>(rig.lastReply, "no consent question: connecting was the consent")
+        assertTrue(rig.connection.requests.last().input.any { "Heat" in it.toString() }, "the history went into the request")
+    }
 
+    private val historyCall = listOf(
+        AssistantStreamEvent.FunctionCall("call-h", "watch_history", "tuvora", "{}"),
+        AssistantStreamEvent.Completed(null),
+    )
+
+    @Test
+    fun `with history sharing off the tool says so and nothing is read or asked`() = runTest {
+        val rig = Rig(this, withDevice = true)
+        rig.prefs.recordDataNotice(WatchSharingPolicy.NOTICE_VERSION)
+        rig.device.progress = listOf(WatchProgressFact("tt1", "movie", "Heat", null, null, null, 50, false, 1))
+        runCurrent()
+        rig.controller.open()
+        rig.controller.showSettings()
+        rig.controller.setWatchSharing(false)
+        runCurrent()
+        assertFalse(rig.prefs.watchSharingOn())
+        rig.controller.backToChat()
         rig.connection.scripts += historyCall
         rig.connection.scripts += textReply
-        rig.controller.send(AssistantChatController.CONSENT_SHARE)
+        rig.controller.send("Something like what I watched")
         runCurrent()
-        assertTrue(rig.prefs.watchHistoryShared("1"))
-        assertTrue(rig.connection.requests.last().input.any { "Heat" in it.toString() }, "shared after the yes")
+        assertIs<Reply.Answer>(rig.lastReply, "no card: the reply relays it")
+        val sent = rig.connection.requests.last().input.joinToString { it.toString() }
+        assertTrue(DeviceToolRunner.SHARING_OFF in sent, "the model is told sharing is off")
+        assertFalse("Heat" in sent)
     }
 
     @Test
-    fun `not now shares nothing for the rest of the chat`() = runTest {
+    fun `a connection older than the notice sees it once as a banner and that records it`() = runTest {
         val rig = Rig(this, withDevice = true)
-        rig.device.progress = listOf(WatchProgressFact("tt1", "movie", "Heat", null, null, null, 50, false, 1))
         runCurrent()
-        val historyCall = listOf(
-            AssistantStreamEvent.FunctionCall("call-h", "watch_history", "tuvora", "{}"),
-            AssistantStreamEvent.Completed(null),
-        )
-        rig.connection.scripts += historyCall
         rig.controller.open()
-        rig.controller.send("Something like what I watched")
         runCurrent()
-        rig.connection.scripts += historyCall
-        rig.connection.scripts += textReply
-        rig.controller.send(AssistantChatController.CONSENT_NOT_NOW)
+        assertTrue(rig.controller.state.value.dataNoticeBanner)
+        assertEquals(WatchSharingPolicy.NOTICE_VERSION, rig.prefs.dataNoticeVersion())
+        rig.controller.dismissDataNotice()
+        rig.controller.close()
+        rig.controller.open()
         runCurrent()
-        assertFalse(rig.prefs.watchHistoryShared("1"))
-        assertTrue(rig.connection.requests.none { r -> r.input.any { "Heat" in it.toString() } })
-        assertIs<Reply.Answer>(rig.lastReply)
+        assertFalse(rig.controller.state.value.dataNoticeBanner, "once only")
+    }
+
+    @Test
+    fun `connecting records the notice and disconnecting forgets it`() = runTest {
+        val rig = Rig(this)
+        rig.connection.status = ConnectionStatus.SignedOut
+        runCurrent()
+        rig.controller.connect()
+        runCurrent()
+        assertEquals(WatchSharingPolicy.NOTICE_VERSION, rig.prefs.dataNoticeVersion())
+        rig.controller.dismissPlanNotice()
+        rig.controller.open()
+        runCurrent()
+        assertFalse(rig.controller.state.value.dataNoticeBanner, "the connect screen already said it")
+        rig.controller.confirmDisconnect()
+        runCurrent()
+        assertNull(rig.prefs.dataNoticeVersion())
     }
 
     @Test

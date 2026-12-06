@@ -42,6 +42,16 @@ internal object AssistantCopy {
     const val PLAN_NOTICE_TITLE = "You're using your ChatGPT plan"
     const val PLAN_NOTICE_BODY = "Requests from Tuvora count toward your ChatGPT plan's usage, the same as ChatGPT itself. You can check it any time under Manage usage."
     const val GOT_IT = "Got it"
+
+    /** The data-use notice (§4.6, owner decision 2026-12-06): stated once at connect; connecting is the consent. */
+    const val DATA_NOTICE =
+        "To answer, the assistant uses the current profile's watch history, progress and collections. Only what a question " +
+            "needs is sent to ChatGPT, on your plan. You can turn this off any time in Assistant settings."
+    const val DATA_NOTICE_BANNER_TITLE = "The assistant now uses what you watch"
+    const val SETTINGS = "Assistant settings"
+    const val SETTINGS_WATCH_TITLE = "Use this profile's watch history"
+    const val SETTINGS_WATCH_BODY =
+        "Lets the assistant use the current profile's watch history and progress to pick and answer. Off: it never reads them."
     const val SIGNED_IN_AS = "Signed in as"
     const val DISCONNECT = "Disconnect ChatGPT"
     const val EXPIRED_TITLE = "ChatGPT signed you out"

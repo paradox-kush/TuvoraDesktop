@@ -56,6 +56,7 @@ import com.nuvio.app.features.assistant.internal.device.DeviceToolCatalog
 import com.nuvio.app.features.assistant.internal.device.DeviceToolOutcome
 import com.nuvio.app.features.assistant.internal.device.DeviceToolRunner
 import com.nuvio.app.features.assistant.internal.device.WatchSharing
+import com.nuvio.app.features.assistant.internal.device.WatchSharingPolicy
 import com.nuvio.app.features.assistant.api.AssistantPrefsPort
 import com.nuvio.app.features.assistant.internal.MemoryAssistantPrefs
 import com.nuvio.app.features.assistant.connection.api.AssistantFunctionTool
@@ -133,10 +134,6 @@ class AssistantChatController(
     /** Device-only: the server-issued Undo of each applied turn (D44). Never stored, never sent to the model. */
     private val undoCalls = mutableMapOf<String, ApplyCall>()
 
-    /** The turn that asked "Share what you watched?", and chats where the answer was "Not now". */
-    private var consentTurnId: String? = null
-    private val declinedSharing = mutableSetOf<String>()
-
     private data class PreviewSource(val tool: String, val argumentsJson: String)
 
     private class PreviewMade(val source: PreviewSource, val built: PreviewCardPolicy.Built)
@@ -144,6 +141,7 @@ class AssistantChatController(
     init {
         scope.launch {
             _state.update { it.copy(connection = statusUi(connection.status())) }
+            if (_state.value.open) showDataNoticeIfNeeded()
         }
         scope.launch {
             host.activeProfile.collect { onProfile(it) }
@@ -166,6 +164,7 @@ class AssistantChatController(
             )
         }
         _isOpen.value = true
+        showDataNoticeIfNeeded()
     }
 
     /** Closing keeps the chat and its draft; a working turn keeps running inside its deadlines (§2.3). */
@@ -195,6 +194,8 @@ class AssistantChatController(
         _state.update { it.copy(connection = ConnectionUi.Connecting(nowMs())) }
         connectJob = scope.launch {
             val outcome = connection.signIn()
+            // The plan notice that follows names the data the assistant uses: connecting is the consent (§4.6).
+            if (outcome is SignInOutcome.SignedIn) prefs.recordDataNotice(WatchSharingPolicy.NOTICE_VERSION)
             _state.update {
                 it.copy(
                     connection = when (outcome) {
@@ -227,6 +228,7 @@ class AssistantChatController(
         _state.update { it.copy(screen = PanelScreen.Chat) }
         scope.launch {
             connection.signOut()
+            prefs.clearDataNotice()
             model = null
             _state.update { it.copy(connection = ConnectionUi.SignedOut, limitReached = false) }
         }
@@ -241,7 +243,6 @@ class AssistantChatController(
 
     fun send(text: String = _state.value.thread?.draft.orEmpty()) {
         if (text.isBlank()) return
-        onConsentAnswer(text.trim())
         if (_state.value.thread == null) setThread(emptyThread())
         autoRetries = 0
         lastMessage = text.trim()
@@ -627,10 +628,6 @@ class AssistantChatController(
         val name = call.name
         stepStarted(name)
         return when (val out = runner.run(name, call.arguments.ifBlank { "{}" }, watchSharing())) {
-            DeviceToolOutcome.NeedsConsent -> {
-                askConsent(turnId)
-                null
-            }
             DeviceToolOutcome.TitleDatabaseDown -> {
                 fail(turnId, AssistantErrorPolicy.titleDatabase())
                 null
@@ -669,30 +666,33 @@ class AssistantChatController(
         regionCode = TurnContextPolicy.regionFromLocale(host.regionCode()),
     )
 
-    // ------------------------------------------------------------------ "Share what you watched?" (§4.6)
+    // ------------------------------------------------------------------ watch data (§4.6, owner decision 2026-12-06)
 
-    private suspend fun watchSharing(): WatchSharing {
-        val p = profile ?: return WatchSharing.DECLINED
-        if (prefs.watchHistoryShared(p.id)) return WatchSharing.SHARED
-        val chat = _state.value.thread?.id
-        return if (chat != null && chat in declinedSharing) WatchSharing.DECLINED else WatchSharing.NOT_ASKED
-    }
+    /** Consent is the connection's (shown at connect); the one switch is Assistant settings. Whichever profile is active. */
+    private suspend fun watchSharing(): WatchSharing =
+        WatchSharingPolicy.sharing(prefs.dataNoticeVersion(), prefs.watchSharingOn())
 
-    /** The turn ends with the first-time choice; the person's answer is the next message (handled in [send]). */
-    private fun askConsent(turnId: String) {
-        consentTurnId = turnId
-        dispatch(ThreadEvent.Settled(turnId, TurnResult.Question(CONSENT_QUESTION, listOf(CONSENT_SHARE, CONSENT_NOT_NOW)), nowMs()))
-    }
-
-    private fun onConsentAnswer(text: String) {
-        val asked = consentTurnId ?: return
-        val last = _state.value.thread?.turns?.lastOrNull()
-        if (last?.id != asked) { consentTurnId = null; return }
-        consentTurnId = null
-        when (text) {
-            CONSENT_SHARE -> profile?.let { p -> scope.launch { prefs.setWatchHistoryShared(p.id, true) } }
-            CONSENT_NOT_NOW -> _state.value.thread?.id?.let { declinedSharing += it }
+    /** A connection made before the notice named data use sees it once, as a banner; showing it is the notice. */
+    private fun showDataNoticeIfNeeded() {
+        scope.launch {
+            val connected = _state.value.connection is ConnectionUi.SignedIn
+            if (!WatchSharingPolicy.needsBanner(connected, prefs.dataNoticeVersion())) return@launch
+            prefs.recordDataNotice(WatchSharingPolicy.NOTICE_VERSION)
+            _state.update { it.copy(dataNoticeBanner = true) }
         }
+    }
+
+    fun dismissDataNotice() = _state.update { it.copy(dataNoticeBanner = false) }
+
+    fun showSettings() {
+        scope.launch { _state.update { it.copy(watchSharingOn = prefs.watchSharingOn()) } }
+        _state.update { it.copy(screen = PanelScreen.Settings, dataNoticeBanner = false) }
+    }
+
+    /** Assistant settings › "Use this profile's watch history". */
+    fun setWatchSharing(on: Boolean) {
+        _state.update { it.copy(watchSharingOn = on) }
+        scope.launch { prefs.setWatchSharingOn(on) }
     }
 
     private suspend fun fail(turnId: String, failure: AssistantFailure) {
@@ -848,7 +848,6 @@ class AssistantChatController(
         stored = emptyList()
         previewSources.clear()
         undoCalls.clear()
-        consentTurnId = null
         _state.update {
             it.copy(thread = null, previews = emptyMap(), recent = RecentChatsUi.Loading, profileName = next?.name, screen = PanelScreen.Chat)
         }
@@ -924,13 +923,6 @@ class AssistantChatController(
 
         /** The namespace's description: the server's account tools and this device's title tools share it. */
         const val NAMESPACE_DESCRIPTION = "Tuvora: the person's account (tuvora_*) and this device's titles, watch history and TV guide"
-
-        /** The first-time choice of PATTERN §4.6, asked in the thread the first time a turn needs watch history. */
-        const val CONSENT_QUESTION =
-            "Share what you watched with ChatGPT? To pick for you, Tuvora sends the names of up to 20 titles you watched " +
-                "recently to OpenAI, on your ChatGPT plan. No dates, devices, channels or playlists."
-        const val CONSENT_SHARE = "Share recent titles"
-        const val CONSENT_NOT_NOW = "Not now"
 
         /** The inverse found the thing changed or gone since the apply. */
         val UNDO_CHANGED_CODES = setOf("preview_stale", "preview_required", "not_found", "ambiguous_name")
