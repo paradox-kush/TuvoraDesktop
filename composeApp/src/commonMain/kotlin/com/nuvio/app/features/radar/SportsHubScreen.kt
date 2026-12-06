@@ -201,7 +201,7 @@ fun SportsHubScreen(
     // Desktop: the page behind the game overlay keeps its own focus group, so closing the overlay hands the keyboard
     // back to the page (to the control that had focus when the overlay opened) instead of leaving it nowhere.
     val pageFocus = remember { FocusRequester() }
-    // Tab re-select -> Sports root; Back from a sub-page -> root / one level up, never the Exit dialog (SportsNavPolicy).
+    // Tab re-select -> Sports root; Back from a sub-page -> one level up, never the Exit dialog (SportsNavPolicy).
     fun navState() = SportsNavState(
         browsing = browsing,
         browseCategoryOpen = browseCategory != null,
