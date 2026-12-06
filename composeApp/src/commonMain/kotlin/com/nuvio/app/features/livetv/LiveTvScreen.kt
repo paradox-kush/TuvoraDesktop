@@ -1240,8 +1240,15 @@ fun LiveTvScreen(
         // otherwise the guide below would never get a chance to render.
         var toggledFullscreen by remember { mutableStateOf(false) }
         val wideWindow = maxWidth > maxHeight
-        val fullscreen =
-            if (LiveTvFullscreenFollowsWindowAspect) wideWindow else toggledFullscreen
+        // B184: a large screen cannot be made to rotate on request, so fullscreen is a manual mode there (always, on desktop).
+        val largeScreen = LiveTvFullscreenPolicy.isLargeScreen(minOf(maxWidth, maxHeight).value)
+        val manualFullscreen = LiveTvFullscreenPolicy.isManual(LiveTvFullscreenFollowsWindowAspect, largeScreen)
+        val fullscreen = LiveTvFullscreenPolicy.fullscreen(
+            followsAspect = LiveTvFullscreenFollowsWindowAspect,
+            isLargeScreen = largeScreen,
+            wideWindow = wideWindow,
+            manualFullscreen = toggledFullscreen,
+        )
         val dockedPlayerHeight = maxHeight * DOCKED_PLAYER_HEIGHT_FRACTION
         // One deadline per resolved source attempt, cancelled on switch/Retry/screen exit.
         // Startup failures have their own latch so they never enter the token-refresh loop.
@@ -1389,8 +1396,8 @@ fun LiveTvScreen(
         val backupPlaying = failover.backupShown(currentContentId)
 
         fun setFullscreen(enabled: Boolean) {
-            if (LiveTvFullscreenFollowsWindowAspect) manualOrientation = enabled
-            else toggledFullscreen = enabled
+            if (manualFullscreen) toggledFullscreen = enabled
+            else manualOrientation = enabled
         }
 
         // Back in fullscreen exits fullscreen instead of leaving the screen.
@@ -1399,7 +1406,7 @@ fun LiveTvScreen(
         // Compose overlay's back button is buried under the native video layer (see the player
         // surface below), so without this there is no keyboard way off the screen either.
         PlatformBackHandler(enabled = fullscreen || !LiveTvFullscreenFollowsWindowAspect) {
-            if (fullscreen) setFullscreen(false) else onBack()
+            if (LiveTvFullscreenPolicy.onBack(fullscreen) == LiveTvFullscreenPolicy.BackAction.ExitFullscreen) setFullscreen(false) else onBack()
         }
         // Immersive mode hides the system bars, so on a phone it belongs to fullscreen alone. On
         // desktop it is only a display-sleep inhibitor and docked is the normal way to watch, so
