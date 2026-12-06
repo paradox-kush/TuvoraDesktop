@@ -51,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1393,13 +1394,29 @@ fun LiveTvScreen(
             else toggledFullscreen = enabled
         }
 
+        // B184: where fullscreen rides on the window rotating (iPad, Android large screens) a refused rotation left Back
+        // dead; after a settle window a still-wide window leaves the screen. Desktop toggles fullscreen itself, so this
+        // never arms there.
+        var exitRequests by remember { mutableIntStateOf(0) }
+        val stillFullscreen by rememberUpdatedState(fullscreen)
+        val leaveScreen by rememberUpdatedState(onBack)
+        LaunchedEffect(exitRequests) {
+            if (exitRequests == 0) return@LaunchedEffect
+            delay(LiveTvBackPolicy.EXIT_SETTLE_MS)
+            if (LiveTvBackPolicy.afterExitSettled(stillFullscreen) == LiveTvBackPolicy.Action.LeaveScreen) leaveScreen()
+        }
+        fun exitFullscreenOrLeave() {
+            setFullscreen(false)
+            if (LiveTvFullscreenFollowsWindowAspect) exitRequests++
+        }
+
         // Back in fullscreen exits fullscreen instead of leaving the screen.
         //
         // Desktop keeps the handler armed even when docked: Escape is its only back key, and the
         // Compose overlay's back button is buried under the native video layer (see the player
         // surface below), so without this there is no keyboard way off the screen either.
         PlatformBackHandler(enabled = fullscreen || !LiveTvFullscreenFollowsWindowAspect) {
-            if (fullscreen) setFullscreen(false) else onBack()
+            if (LiveTvBackPolicy.onBack(fullscreen) == LiveTvBackPolicy.Action.ExitFullscreen) exitFullscreenOrLeave() else onBack()
         }
         // Immersive mode hides the system bars, so on a phone it belongs to fullscreen alone. On
         // desktop it is only a display-sleep inhibitor and docked is the normal way to watch, so
