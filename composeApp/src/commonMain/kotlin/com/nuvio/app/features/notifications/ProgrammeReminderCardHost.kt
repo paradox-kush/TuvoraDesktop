@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +31,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.nuvio.app.core.ui.NuvioActionLabel
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import kotlinx.coroutines.delay
@@ -123,13 +123,19 @@ internal fun ProgrammeReminderCardHost(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    TextButton(onClick = {
-                        dismissed = dismissed + reminder.id
-                        onWatch(reminder.channelContentId)
-                    }) { Text(stringResource(Res.string.compose_livetv_catchup_watch)) }
-                    TextButton(onClick = { dismissed = dismissed + reminder.id }) {
-                        Text(stringResource(Res.string.programme_reminder_card_dismiss))
-                    }
+                    NuvioActionLabel(
+                        text = stringResource(Res.string.compose_livetv_catchup_watch),
+                        modifier = Modifier.padding(horizontal = NuvioTokens.Space.s8, vertical = NuvioTokens.Space.s8),
+                        onClick = {
+                            dismissed = dismissed + reminder.id
+                            onWatch(reminder.channelContentId)
+                        },
+                    )
+                    NuvioActionLabel(
+                        text = stringResource(Res.string.programme_reminder_card_dismiss),
+                        modifier = Modifier.padding(horizontal = NuvioTokens.Space.s8, vertical = NuvioTokens.Space.s8),
+                        onClick = { dismissed = dismissed + reminder.id },
+                    )
                 }
             }
         }
