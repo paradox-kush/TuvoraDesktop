@@ -39,6 +39,10 @@ fun createDesktopChatGptConnection(dataDir: Path): ChatGptConnection {
             loopback = DesktopLoopbackListener(),
             nowEpochSeconds = { System.currentTimeMillis() / 1000 },
         ),
+        // DR-53: the port made this parameter required; Desktop keeps its 5-minute wait, exactly as before.
+        signInWait = com.nuvio.app.features.assistant.internal.AssistantDeadlines
+            .connectWaitMs(com.nuvio.app.features.assistant.internal.AssistantDeadlines.ConnectSurface.DESKTOP)
+            .toDuration(kotlin.time.DurationUnit.MILLISECONDS),
     )
 }
 
