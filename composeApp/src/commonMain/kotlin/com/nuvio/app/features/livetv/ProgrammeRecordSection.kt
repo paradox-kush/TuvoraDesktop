@@ -190,7 +190,7 @@ internal fun ProgrammeRecordSection(
             }
         }
     }
-    if (remindPlacement == ProgrammeSheetActions.RemindPlacement.ALONE) remind?.invoke(Modifier.fillMaxWidth())
+    if (remindPlacement == ProgrammeSheetActions.RemindPlacement.STANDALONE) remind?.invoke(Modifier.fillMaxWidth())
     }
 }
 
