@@ -69,6 +69,7 @@ internal fun PlayerScreenModalHosts(
     activeEpisodeTitle: String?,
     currentStream: PlayerCurrentStream,
     onSourceFilterSelected: (String?) -> Unit,
+    onIptvFirstChange: ((Boolean) -> Unit)? = null,
     onSourceStreamSelected: (StreamItem) -> Unit,
     onReloadSources: () -> Unit,
     onSourcesPanelDismissed: () -> Unit,
@@ -192,6 +193,7 @@ internal fun PlayerScreenModalHosts(
         currentEpisodeTitle = activeEpisodeTitle,
         currentStream = currentStream,
         onFilterSelected = onSourceFilterSelected,
+        onIptvFirstChange = onIptvFirstChange,
         onStreamSelected = onSourceStreamSelected,
         onReload = onReloadSources,
         onDismiss = onSourcesPanelDismissed,
@@ -218,6 +220,7 @@ internal fun PlayerScreenModalHosts(
                 }
             },
             onEpisodeStreamFilterSelected = onEpisodeStreamFilterSelected,
+            onIptvFirstChange = onIptvFirstChange,
             onEpisodeStreamSelected = onEpisodeStreamSelected,
             onBackToEpisodes = onBackToEpisodes,
             onReloadEpisodeStreams = onReloadEpisodeStreams,
