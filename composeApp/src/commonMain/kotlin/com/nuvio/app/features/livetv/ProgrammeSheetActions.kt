@@ -14,4 +14,17 @@ internal object ProgrammeSheetActions {
         if (canRecord) add(Action.RECORD)
         if (ProgrammeReminderPolicy.canRemind(startMs, nowMs)) add(Action.REMIND)
     }
+
+    enum class RemindPlacement { BESIDE_RECORD, ALONE, NONE }
+
+    /**
+     * Where Remind me goes: any programme that has not started gets it, whatever the Record offer is (a saved
+     * recording, a clash, "not recordable" still leave a reminder worth setting). Beside Record when that button
+     * is on screen, on its own row otherwise.
+     */
+    fun remindPlacement(startMs: Long, nowMs: Long, recordButtonShown: Boolean): RemindPlacement = when {
+        !ProgrammeReminderPolicy.canRemind(startMs, nowMs) -> RemindPlacement.NONE
+        recordButtonShown -> RemindPlacement.BESIDE_RECORD
+        else -> RemindPlacement.ALONE
+    }
 }

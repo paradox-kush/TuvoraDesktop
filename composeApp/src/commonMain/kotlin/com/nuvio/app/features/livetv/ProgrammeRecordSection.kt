@@ -105,6 +105,12 @@ internal fun ProgrammeRecordSection(
     val work by controller.work.collectAsStateWithLifecycle()
     LaunchedEffect(channel.contentId, programme.startMs) { controller.open(channel) }
 
+    val readyForOffer = prep as? RecordPrep.Ready
+    val offerNow = readyForOffer?.let { ProgrammeRecordPolicy.offer(it.channel, programme.startMs, programme.endMs, nowMs, port.capabilities, state) }
+    val recordButtonShown = offerNow is RecordOffer.Record && work !is RecordWork.Confirmed &&
+        work != RecordWork.RuleSaved && work != RecordWork.Working
+    val remindPlacement = ProgrammeSheetActions.remindPlacement(programme.startMs, nowMs, recordButtonShown)
+    Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
     Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
         when (val p = prep) {
             RecordPrep.Preparing -> Unit
@@ -138,7 +144,7 @@ internal fun ProgrammeRecordSection(
                                 onClick = { controller.record(p.channel, programme, description) },
                                 modifier = Modifier.weight(1f),
                             )
-                            remind?.invoke(Modifier.weight(1f))
+                            if (remindPlacement == ProgrammeSheetActions.RemindPlacement.BESIDE_RECORD) remind?.invoke(Modifier.weight(1f))
                             if (ProgrammeRecordPolicy.seriesOffer(p.channel, programme.title, port.capabilities, state) == SeriesOffer.Record) {
                                 NuvioSheetActionButton(
                                     icon = Icons.Filled.Schedule,
@@ -183,6 +189,8 @@ internal fun ProgrammeRecordSection(
                 }
             }
         }
+    }
+    if (remindPlacement == ProgrammeSheetActions.RemindPlacement.ALONE) remind?.invoke(Modifier.fillMaxWidth())
     }
 }
 
