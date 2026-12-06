@@ -110,7 +110,12 @@ private fun Connecting(connection: ConnectionUi.Connecting, controller: Assistan
 
 @Composable
 private fun ConnectFailed(reason: ConnectFailure, controller: AssistantChatController) {
-    val (title, body) = AssistantCopy.connectFailure(reason)
+    val (title, body) = AssistantCopy.connectFailure(
+        reason,
+        waitMinutes = com.nuvio.app.features.assistant.internal.AssistantDeadlines.connectWaitMs(
+            com.nuvio.app.features.assistant.internal.AssistantDeadlines.ConnectSurface.DESKTOP,
+        ) / 60_000L,
+    )
     Title(title)
     Body(body)
     if (reason == ConnectFailure.NOT_ELIGIBLE) {
