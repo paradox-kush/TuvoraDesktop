@@ -174,7 +174,7 @@ internal object AssistantCopy {
         FailureCopy.T7_NOT_IN_REGION -> "So a tab for it would be empty there."
         FailureCopy.T8_TITLE_DATABASE -> "It didn't answer, so there were no real titles to show, and we don't show made-up ones. Nothing was changed."
         FailureCopy.G1_SCRAMBLED -> "ChatGPT replied, but not in a shape Tuvora can draw, and we don't show half an answer as if it were whole. Nothing was changed."
-        FailureCopy.U1_UNDO_CHANGED -> "It changed after you applied it, so Undo would take away more than this change. Nothing was changed; edit it under Collections."
+        FailureCopy.U1_UNDO_CHANGED -> "It changed after you applied it, or the time for Undo ran out. Nothing was changed."
     }
 
     fun action(action: FailureAction): String = when (action) {

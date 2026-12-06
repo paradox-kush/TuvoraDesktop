@@ -1,5 +1,6 @@
 package com.nuvio.app.features.assistant
 
+import com.nuvio.app.features.assistant.api.ApplyCall
 import com.nuvio.app.features.assistant.api.PreviewKind
 import com.nuvio.app.features.assistant.api.ToolCard
 import com.nuvio.app.features.assistant.internal.AssistantInstructions
@@ -89,8 +90,13 @@ class TurnContextAndUndoTest {
     }
 
     @Test
-    fun `only collections can be undone and every other done line says so`() {
+    fun `only collections and collection or playlist deletes can be undone and every other done line says so`() {
         assertEquals(setOf(PreviewKind.COLLECTION), PreviewCardPolicy.UNDOABLE)
+        assertTrue(PreviewCardPolicy.undoSupported(PreviewKind.DELETE, "tuvora_delete_collection"))
+        assertTrue(PreviewCardPolicy.undoSupported(PreviewKind.DELETE, "tuvora_delete_playlist"))
+        assertFalse(PreviewCardPolicy.undoSupported(PreviewKind.DELETE, "tuvora_reset_live_tv_customisation"))
+        assertFalse(PreviewCardPolicy.undoSupported(PreviewKind.DELETE, "tuvora_delete_live_tv_group"))
+        assertFalse(PreviewCardPolicy.undoSupported(PreviewKind.PLAYLISTS, "tuvora_apply_playlist_changes"))
         PreviewKind.entries.forEach { kind ->
             val line = PreviewCardPolicy.doneFollowUp(kind, undoWasOffered = false)
             assertTrue("Undo" in line || "can't be undone" in line, "$kind: $line")
@@ -109,7 +115,9 @@ class TurnContextAndUndoTest {
         assertEquals(PreviewKind.DELETE, built.card.kind)
         assertEquals("Delete a collection", built.card.caption)
         assertTrue(built.card.destructive)
-        assertFalse(built.card.undoSupported)
+        assertFalse(built.card.undoSupported, "no apply call, no Undo")
+        val withApply = PreviewCardPolicy.build("tuvora_preview_delete_collection", card.copy(apply = ApplyCall("tuvora_delete_collection", "{}", confirm = "c", expiresAtMs = 1)), 0)
+        assertTrue(withApply.card.undoSupported, "DR-48: a delete comes back with an Undo")
         assertEquals(listOf("Delete Rainy Sunday (3 tabs)"), built.details)
         assertEquals("collections", PreviewCardPolicy.surfaceFor(PreviewKind.DELETE, "tuvora_delete_collection"))
     }

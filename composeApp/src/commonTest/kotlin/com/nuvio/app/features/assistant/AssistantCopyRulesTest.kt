@@ -45,4 +45,11 @@ class AssistantCopyRulesTest {
         assertFalse(AssistantCopy.DESTRUCTIVE_FOOTNOTE.contains("type", ignoreCase = true), "DR-48: no typed word")
         assertTrue(AssistantCopy.DESTRUCTIVE_FOOTNOTE.contains("Delete"))
     }
+
+    @Test
+    fun `a failed Undo does not send people to one screen, since it can follow a playlist delete`() {
+        val body = AssistantCopy.failureBody(FailureCopy.U1_UNDO_CHANGED, null)
+        assertFalse(body.contains("Collections"), body)
+        assertTrue(body.contains("Nothing was changed"), body)
+    }
 }

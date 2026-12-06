@@ -47,8 +47,9 @@ object PreviewCardPolicy {
             destructive = server.destructive,
             createdAtMs = nowMs,
             // D44: the server issues an Undo (a pre-confirmed inverse) with the apply only for a change it can reverse
-            // exactly — today, collections it just created. Other kinds say plainly on the Done line that they have none.
-            undoSupported = kind in UNDOABLE,
+            // exactly — collections it just created, and (DR-48) a collection or playlist it just deleted. Other kinds
+            // say plainly on the Done line that they have none.
+            undoSupported = undoSupported(kind, applyTool),
             target = if (kind == PreviewKind.COLLECTION) first?.id else null,
         )
         return Built(card, server.collections, details(server.preview, kind), chipsFor(kind))
@@ -82,6 +83,12 @@ object PreviewCardPolicy {
 
     /** Kinds whose apply can come back with an Undo (nuvio-web `assistant/undo.ts`). */
     val UNDOABLE: Set<PreviewKind> = setOf(PreviewKind.COLLECTION)
+
+    /** DR-48: deletes the server can put back (nuvio-web `assistant/restore.ts`). A reset or a Live TV group delete has none. */
+    val UNDOABLE_DELETES: Set<String> = setOf("tuvora_delete_collection", "tuvora_delete_playlist")
+
+    fun undoSupported(kind: PreviewKind, applyTool: String): Boolean =
+        kind in UNDOABLE || (kind == PreviewKind.DELETE && applyTool in UNDOABLE_DELETES)
 
     /**
      * The Done line's follow-up when no Undo button shows (D44). [undoWasOffered]: this apply came with an Undo whose
