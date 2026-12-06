@@ -415,6 +415,7 @@ object StreamsRepository {
             isDirectAutoPlayFlow = isDirectAutoPlayFlow,
             autoPlayDecided = true,
             showDirectAutoPlayOverlay = isDirectAutoPlayFlow,
+            orderContext = StreamOrderContext(installedAddonOrder, preferredGroupIds, iptvGroupIds, iptvFirst),
         )
 
         if (waitForManifests) watchPendingManifests(reloadAfterManifests)
@@ -584,7 +585,7 @@ object StreamsRepository {
                         installedOrder = installedAddonOrder,
                         preferredGroupIds = preferredGroupIds,
                         iptvGroupIds = iptvGroupIds,
-                        iptvFirst = iptvFirst,
+                        iptvFirst = PlayerSettingsRepository.uiState.value.showIptvSourcesFirst,
                     )
                     val anyLoading = updated.any { it.isLoading } || addonManifestsPending
                     current.copy(
@@ -827,7 +828,7 @@ object StreamsRepository {
                                 installedOrder = installedAddonOrder,
                                 preferredGroupIds = preferredGroupIds,
                                 iptvGroupIds = iptvGroupIds,
-                                iptvFirst = iptvFirst,
+                                iptvFirst = PlayerSettingsRepository.uiState.value.showIptvSourcesFirst,
                             )
                             val anyLoading = updated.any { it.isLoading } || addonManifestsPending
                             current.copy(
@@ -901,6 +902,12 @@ object StreamsRepository {
                 reload()
             }
         }
+    }
+
+    /** F100 inline switch: flips the same setting as Settings and re-orders the visible list now. */
+    fun setIptvFirst(enabled: Boolean) {
+        PlayerSettingsRepository.setShowIptvSourcesFirst(enabled)
+        _uiState.update { IptvFirstSwitchPolicy.reorder(it, enabled) }
     }
 
     fun selectFilter(addonId: String?) {

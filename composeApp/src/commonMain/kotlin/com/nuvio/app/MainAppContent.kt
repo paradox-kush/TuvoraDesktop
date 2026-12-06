@@ -1704,6 +1704,9 @@ internal fun MainAppContent(
             controller = appUpdaterController,
             modifier = Modifier.fillMaxSize(),
         ) {
+            // Tuvora Assistant side panel (Desktop): pushes this content aside; the content keeps its composition slot.
+            val assistantPanel = com.nuvio.app.core.contracts.AssistantPanelAccess.current()
+            val appContent: @Composable () -> Unit = {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -2835,6 +2838,8 @@ internal fun MainAppContent(
             ControllerMainOverlay(currentRoute = currentRoute)
 
             }
+                    }
+            if (assistantPanel != null) assistantPanel.Frame(appContent) else appContent()
         }
 }
 

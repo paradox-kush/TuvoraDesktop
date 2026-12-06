@@ -339,6 +339,13 @@ internal fun MainTabsDestination(
                         windowWidth = screenWidth,
                         glowEnabled = navBarGlowEnabled,
                     )
+                    // Tuvora Assistant: "Ask" at the top bar's right edge, clear of the centred tab track.
+                    com.nuvio.app.core.contracts.AssistantPanelAccess.current()?.EntryButton(
+                        Modifier.align(Alignment.TopEnd).padding(
+                            top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 14.dp,
+                            end = 20.dp,
+                        ),
+                    )
                 }
 
                 if (!isDesktop && !isTabletLayout && !useNativeBottomTabs && navBarStyleSetting != NavBarStyle.CLASSIC) {
