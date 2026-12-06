@@ -1967,6 +1967,9 @@ fun LiveTvScreen(
                                 sheetTarget = null
                                 onOpenRecordings()
                             },
+                            remind = { modifier ->
+                                ProgrammeRemindButton(target.channel, target.programme, nowMs, modifier)
+                            },
                         )
                     }
                 } else null,
@@ -2712,6 +2715,8 @@ private fun ProgrammeSheet(
                 XtreamCatchUp.ProgrammeAction.NONE -> Unit
             }
             recordSection?.invoke(fullDescription)
+            // DR-42: with no recordings section there is no Record row to sit beside; Remind me stands alone.
+            if (recordSection == null) ProgrammeRemindButton(target.channel, target.programme, nowMs, Modifier.fillMaxWidth())
         }
     }
 }
