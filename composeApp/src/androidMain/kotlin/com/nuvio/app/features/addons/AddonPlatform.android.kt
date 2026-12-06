@@ -295,7 +295,7 @@ private suspend fun clientForAttempt(dnsProvider: String?): OkHttpClient {
 @OptIn(InternalCoroutinesApi::class)
 private suspend fun cancelCallWithJob(call: okhttp3.Call) =
     coroutineContext.job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
-        if (cause != null) com.nuvio.app.core.network.SafeCallCancel.cancel(call)
+        if (cause != null) call.cancel()
     }
 
 private suspend fun executeTextRequest(
@@ -435,7 +435,7 @@ actual suspend fun httpRequestRaw(
         call.timeout().timeout(textRequestCallTimeoutMs, TimeUnit.MILLISECONDS)
         val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
             if (cause is CancellationException) {
-                com.nuvio.app.core.network.SafeCallCancel.cancel(call)
+                call.cancel()
             }
         }
         try {
