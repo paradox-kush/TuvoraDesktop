@@ -49,6 +49,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -405,11 +407,22 @@ private fun ProfileAvatarCard(
     }
 
     val profileShape = RoundedCornerShape(20.dp)
+    val tileName = profile.name.ifBlank {
+        stringResource(Res.string.profile_label_number, profile.profileIndex)
+    }
+    val kidsProfileLabel = stringResource(Res.string.profile_kids)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(150.dp)
+            .then(
+                if (profile.isKids) {
+                    Modifier.semantics { contentDescription = "$tileName, $kidsProfileLabel" }
+                } else {
+                    Modifier
+                },
+            )
             .graphicsLayer {
                 alpha = animAlpha.value
                 scaleX = animScale.value * pressScale
@@ -532,9 +545,7 @@ private fun ProfileAvatarCard(
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            text = profile.name.ifBlank {
-                stringResource(Res.string.profile_label_number, profile.profileIndex)
-            },
+            text = tileName,
             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,
@@ -542,6 +553,15 @@ private fun ProfileAvatarCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (profile.isKids) {
+            Text(
+                text = stringResource(Res.string.profile_kids_tag),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+        }
     }
 }
 

@@ -284,23 +284,25 @@ object ProfileRepository {
         avatarUrl: String? = null,
         usesPrimaryAddons: Boolean = false,
         isKids: Boolean = false,
+        /** The profile whose session the editor was opened from; null from the profile picker. */
+        editorActiveProfile: NuvioProfile?,
     ): Boolean {
         val existing = _state.value.profiles
         val nextIndex = ((1..MAX_PROFILES).toSet() - existing.map { it.profileIndex }.toSet()).minOrNull()
             ?: return false
 
-        val allPayloads = existing.map { it.toPushPayload() } + ProfilePushPayload(
-            profileIndex = nextIndex,
-            name = name,
-            avatarColorHex = avatarColorHex,
-            usesPrimaryAddons = usesPrimaryAddons,
-            avatarId = avatarId,
-            avatarUrl = avatarUrl,
-            isKids = KidsProfilePolicy.resolveKidsFlag(
-                active = _state.value.activeProfile,
-                current = false,
-                requested = isKids,
+        val allPayloads = ProfileSavePayloads.forCreate(
+            existing = existing,
+            newProfile = ProfilePushPayload(
+                profileIndex = nextIndex,
+                name = name,
+                avatarColorHex = avatarColorHex,
+                usesPrimaryAddons = usesPrimaryAddons,
+                avatarId = avatarId,
+                avatarUrl = avatarUrl,
+                isKids = isKids,
             ),
+            editorActiveProfile = editorActiveProfile,
         )
 
         return pushProfiles(allPayloads)
@@ -330,6 +332,8 @@ object ProfileRepository {
                 // profile_label_number convention) rather than inventing a new default string.
                 name = getString(Res.string.profile_label_number, 1),
                 avatarColorHex = PROFILE_COLORS.first(),
+                // Seeded at launch, outside any profile session.
+                editorActiveProfile = null,
             )
         } finally {
             seedingDefaultProfile = false
@@ -347,29 +351,25 @@ object ProfileRepository {
         usesPrimaryAddons: Boolean = false,
         /** Null keeps the profile's current flag. */
         isKids: Boolean? = null,
+        /** The profile whose session the editor was opened from; null from the profile picker. */
+        editorActiveProfile: NuvioProfile?,
     ): Boolean {
-        val activeProfile = _state.value.activeProfile
-        val allPayloads = _state.value.profiles.map { profile ->
-            if (profile.profileIndex == profileIndex) {
-                ProfilePushPayload(
-                    profileIndex = profileIndex,
-                    name = name,
-                    avatarColorHex = avatarColorHex,
-                    usesPrimaryAddons = usesPrimaryAddons,
-                    avatarId = avatarId,
-                    avatarUrl = avatarUrl,
-                    profileBackgroundId = profileBackgroundId,
-                    profileBackgroundUrl = profileBackgroundUrl,
-                    isKids = KidsProfilePolicy.resolveKidsFlag(
-                        active = activeProfile,
-                        current = profile.isKids,
-                        requested = isKids ?: profile.isKids,
-                    ),
-                )
-            } else {
-                profile.toPushPayload()
-            }
-        }
+        val existing = _state.value.profiles
+        val allPayloads = ProfileSavePayloads.forUpdate(
+            existing = existing,
+            edited = ProfilePushPayload(
+                profileIndex = profileIndex,
+                name = name,
+                avatarColorHex = avatarColorHex,
+                usesPrimaryAddons = usesPrimaryAddons,
+                avatarId = avatarId,
+                avatarUrl = avatarUrl,
+                profileBackgroundId = profileBackgroundId,
+                profileBackgroundUrl = profileBackgroundUrl,
+                isKids = isKids ?: existing.find { it.profileIndex == profileIndex }?.isKids ?: false,
+            ),
+            editorActiveProfile = editorActiveProfile,
+        )
 
         return pushProfiles(allPayloads)
     }

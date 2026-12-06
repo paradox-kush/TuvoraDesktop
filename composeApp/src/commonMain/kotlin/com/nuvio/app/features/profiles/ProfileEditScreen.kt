@@ -77,6 +77,12 @@ private enum class UploadMessage(val resource: StringResource) {
 @Composable
 fun ProfileEditScreen(
     profile: NuvioProfile? = null,
+    /**
+     * The profile whose session this editor was opened from, or null when opened from the "Who's
+     * watching?" picker (nobody is inside a profile there). Drives the kids-flag lock and is passed
+     * unchanged to the save, so the UI and the repository gate agree. Never the last-active profile.
+     */
+    editorActiveProfile: NuvioProfile?,
     onBack: () -> Unit,
     onSaved: () -> Unit,
     modifier: Modifier = Modifier,
@@ -98,7 +104,7 @@ fun ProfileEditScreen(
     var selectedBackgroundUrl by rememberSaveable { mutableStateOf(currentProfile?.profileBackgroundUrl) }
     var usesPrimaryAddons by rememberSaveable { mutableStateOf(currentProfile?.usesPrimaryAddons ?: false) }
     var isKids by rememberSaveable { mutableStateOf(currentProfile?.isKids ?: false) }
-    val canChangeKidsFlag = KidsProfilePolicy.canChangeKidsFlag(profileState.activeProfile)
+    val canChangeKidsFlag = KidsProfilePolicy.canChangeKidsFlag(editorActiveProfile)
     var isSaving by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
     var isUploading by remember { mutableStateOf(false) }
@@ -421,6 +427,7 @@ fun ProfileEditScreen(
                                 avatarUrl = customAvatarUrl,
                                 usesPrimaryAddons = usesPrimaryAddons,
                                 isKids = isKids,
+                                editorActiveProfile = editorActiveProfile,
                             )
                         } else {
                             ProfileRepository.updateProfile(
@@ -433,6 +440,7 @@ fun ProfileEditScreen(
                                 profileBackgroundUrl = selectedBackgroundUrl,
                                 usesPrimaryAddons = usesPrimaryAddons,
                                 isKids = isKids,
+                                editorActiveProfile = editorActiveProfile,
                             )
                         }
                         isSaving = false

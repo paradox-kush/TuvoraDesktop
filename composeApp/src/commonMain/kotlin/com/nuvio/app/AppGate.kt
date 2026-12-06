@@ -535,6 +535,10 @@ internal fun AppGate(
                     }
                     ProfileEditScreen(
                         profile = editingProfile,
+                        // Only reachable from the "Who's watching?" picker (edit mode or the add
+                        // tile; in-app "add profile" / "manage profiles" route here too). Nobody is
+                        // inside a profile there, so the kids lock does not apply.
+                        editorActiveProfile = null,
                         onBack = { gateScreen = AppGateScreen.ProfileSelection.name },
                         onSaved = { gateScreen = AppGateScreen.ProfileSelection.name },
                         modifier = Modifier.fillMaxSize(),

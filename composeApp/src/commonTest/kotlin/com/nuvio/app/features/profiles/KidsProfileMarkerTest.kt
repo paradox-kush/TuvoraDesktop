@@ -100,14 +100,66 @@ class KidsProfileMarkerTest {
     @Test
     fun `kids active profile keeps the current flag when saving`() {
         val kid = NuvioProfile(isKids = true)
-        assertEquals(true, KidsProfilePolicy.resolveKidsFlag(kid, current = true, requested = false), "kid cannot unset it")
-        assertEquals(false, KidsProfilePolicy.resolveKidsFlag(kid, current = false, requested = true), "kid cannot set it")
+        assertEquals(true, KidsProfilePolicy.kidsFlagToSave(kid, current = true, requested = false), "kid cannot unset it")
+        assertEquals(false, KidsProfilePolicy.kidsFlagToSave(kid, current = false, requested = true), "kid cannot set it")
     }
 
     @Test
     fun `adult active profile saves the requested flag`() {
         val adult = NuvioProfile(isKids = false)
-        assertEquals(true, KidsProfilePolicy.resolveKidsFlag(adult, current = false, requested = true), "adult can set it")
-        assertEquals(false, KidsProfilePolicy.resolveKidsFlag(adult, current = true, requested = false), "adult can unset it")
+        assertEquals(true, KidsProfilePolicy.kidsFlagToSave(adult, current = false, requested = true), "adult can set it")
+        assertEquals(false, KidsProfilePolicy.kidsFlagToSave(adult, current = true, requested = false), "adult can unset it")
+    }
+
+    // Picker context: the editor is opened from "Who's watching?", so editorActiveProfile is null even
+    // though the repository's last-active profile was a kid. Red against the first commit, which
+    // gated the save on ProfileRepository's last-active profile.
+    private val adult = NuvioProfile(profileIndex = 1, name = "Parent", isKids = false)
+    private val kid = NuvioProfile(profileIndex = 2, name = "Kid", isKids = true)
+
+    private fun editOf(profile: NuvioProfile, isKids: Boolean) = profile.toPushPayload().copy(isKids = isKids)
+
+    private fun savedFlag(payloads: List<ProfilePushPayload>, index: Int) =
+        payloads.single { it.profileIndex == index }.isKids
+
+    @Test
+    fun `save from the picker after a kids profile was last active applies the requested flag`() {
+        val payloads = ProfileSavePayloads.forUpdate(
+            existing = listOf(adult, kid),
+            edited = editOf(kid, isKids = false),
+            editorActiveProfile = null,
+        )
+        assertEquals(false, savedFlag(payloads, 2), "a parent at the picker must be able to clear the kids flag")
+    }
+
+    @Test
+    fun `create from the picker after a kids profile was last active applies the requested flag`() {
+        val payloads = ProfileSavePayloads.forCreate(
+            existing = listOf(adult, kid),
+            newProfile = NuvioProfile(profileIndex = 3, name = "New").toPushPayload().copy(isKids = true),
+            editorActiveProfile = null,
+        )
+        assertEquals(true, savedFlag(payloads, 3), "a parent at the picker must be able to create a kids profile")
+    }
+
+    @Test
+    fun `save with a kids active profile keeps the stored flag`() {
+        val payloads = ProfileSavePayloads.forUpdate(
+            existing = listOf(adult, kid),
+            edited = editOf(kid, isKids = false),
+            editorActiveProfile = kid,
+        )
+        assertEquals(true, savedFlag(payloads, 2), "a kids session must not clear its own flag")
+    }
+
+    @Test
+    fun `save carries the other profiles flags unchanged`() {
+        val payloads = ProfileSavePayloads.forUpdate(
+            existing = listOf(adult, kid),
+            edited = editOf(adult, isKids = false).copy(name = "Renamed"),
+            editorActiveProfile = null,
+        )
+        assertEquals(true, savedFlag(payloads, 2), "editing one profile must not drop another profile is_kids")
+        assertEquals("Renamed", payloads.single { it.profileIndex == 1 }.name, "the edit itself is applied")
     }
 }
