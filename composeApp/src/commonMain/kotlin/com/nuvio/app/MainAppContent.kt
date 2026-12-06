@@ -496,7 +496,7 @@ internal fun MainAppContent(
     }
 
     // DR-40: a playlist was just added in Settings: show the IPTV tab; the hub selects it on Live TV.
-    val requestedHubAccountId by IptvHubRequest.accountId.collectAsStateWithLifecycle()
+    val requestedHubRequest by IptvHubRequest.request.collectAsStateWithLifecycle()
 
     fun activateTab(tab: AppScreenTab) {
         if (useNativeNavigation && onActivate != null) {
@@ -506,8 +506,8 @@ internal fun MainAppContent(
         }
     }
 
-    LaunchedEffect(requestedHubAccountId) {
-        if (requestedHubAccountId != null) activateTab(AppScreenTab.Iptv)
+    LaunchedEffect(requestedHubRequest) {
+        if (IptvHubRequest.freshAccountId() != null) activateTab(AppScreenTab.Iptv)
     }
 
     fun handleRootTabClick(tab: AppScreenTab) {
