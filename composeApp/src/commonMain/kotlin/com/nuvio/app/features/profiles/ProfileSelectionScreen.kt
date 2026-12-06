@@ -86,6 +86,8 @@ import org.jetbrains.compose.resources.stringResource
 fun ProfileSelectionScreen(
     /** Guards every way into profile management (edit mode, add). Locked again on leaving it. */
     editGate: ProfileEditGate,
+    /** The profile whose session is still open (picker opened from inside the app), else null. */
+    sessionProfile: NuvioProfile?,
     onProfileSelected: (NuvioProfile) -> Unit,
     onEditProfile: (NuvioProfile) -> Unit,
     onAddProfile: () -> Unit,
@@ -101,9 +103,8 @@ fun ProfileSelectionScreen(
     val editGateState by editGate.state.collectAsStateWithLifecycle()
     // Coming back from the editor with management still unlocked resumes manage mode.
     var isEditMode by remember { mutableStateOf(editGate.state.value == ProfileEditGateState.Unlocked) }
-    // At the picker nobody is inside a profile, so the session profile is null (see ProfileEditGatePolicy).
     fun openManagement(action: () -> Unit) {
-        editGate.request(profileState.profiles, sessionProfile = null, action = action)
+        editGate.request(profileState.profiles, sessionProfile = sessionProfile, action = action)
     }
     var hoveredProfileIndex by remember { mutableStateOf<Int?>(null) }
 
@@ -390,6 +391,13 @@ fun ProfileSelectionScreen(
             confirmText = stringResource(Res.string.action_retry),
             dismissText = stringResource(Res.string.action_cancel),
             onConfirm = editGate::retry,
+            onDismiss = editGate::cancel,
+        )
+        ProfileEditGateState.SignInRequired -> NuvioStatusModal(
+            title = stringResource(Res.string.profile_manage_profiles),
+            message = stringResource(Res.string.profile_manage_requires_sign_in),
+            isVisible = true,
+            onConfirm = editGate::cancel,
             onDismiss = editGate::cancel,
         )
         else -> Unit
