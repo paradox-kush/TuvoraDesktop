@@ -4,6 +4,9 @@ import androidx.compose.ui.graphics.Color
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 
 const val MAX_PROFILES = 6
 
@@ -29,6 +32,12 @@ data class NuvioProfile(
     @SerialName("uses_primary_plugins") val usesPrimaryPlugins: Boolean = false,
     @SerialName("pin_enabled") val pinEnabled: Boolean = false,
     @SerialName("pin_locked_until") val pinLockedUntil: String? = null,
+    /**
+     * Kids profile marker (owner decision 2026-12-06, design D52): the Tuvora Assistant is
+     * unavailable on it. It does NOT filter content. Defaults to false so rows from an older backend
+     * (no `is_kids` column) and older on-disk caches decode as adult profiles.
+     */
+    @SerialName("is_kids") val isKids: Boolean = false,
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("updated_at") val updatedAt: String = "",
 )
@@ -44,7 +53,49 @@ data class ProfilePushPayload(
     @SerialName("avatar_url") val avatarUrl: String? = null,
     @SerialName("profile_background_id") val profileBackgroundId: String? = null,
     @SerialName("profile_background_url") val profileBackgroundUrl: String? = null,
+    /**
+     * Deliberately has NO default: the server changes the flag only when `is_kids` is present, so a
+     * payload that omits it would silently keep a stale value. No default means every construction
+     * site must pass it, and it is always encoded whatever the encoder's `encodeDefaults` is.
+     */
+    @SerialName("is_kids") val isKids: Boolean,
 )
+
+/** Push payload carrying every synced field of this profile unchanged. */
+fun NuvioProfile.toPushPayload(): ProfilePushPayload = ProfilePushPayload(
+    profileIndex = profileIndex,
+    name = name,
+    avatarColorHex = avatarColorHex,
+    usesPrimaryAddons = usesPrimaryAddons,
+    usesPrimaryPlugins = usesPrimaryPlugins,
+    avatarId = avatarId,
+    avatarUrl = avatarUrl,
+    profileBackgroundId = profileBackgroundId,
+    profileBackgroundUrl = profileBackgroundUrl,
+    isKids = isKids,
+)
+
+/** Local-only (signed-out) equivalent of what the server would return after a push. */
+fun ProfilePushPayload.toLocalProfile(userId: String): NuvioProfile = NuvioProfile(
+    id = "",
+    userId = userId,
+    profileIndex = profileIndex,
+    name = name,
+    avatarColorHex = avatarColorHex,
+    avatarId = avatarId,
+    avatarUrl = avatarUrl,
+    profileBackgroundId = profileBackgroundId,
+    profileBackgroundUrl = profileBackgroundUrl,
+    usesPrimaryAddons = usesPrimaryAddons,
+    usesPrimaryPlugins = usesPrimaryPlugins,
+    isKids = isKids,
+)
+
+private val profilePushJson = Json { encodeDefaults = true }
+
+/** The `p_profiles` argument of `sync_push_profiles`. Every entry carries `is_kids`. */
+fun encodeProfilePushPayloads(payloads: List<ProfilePushPayload>): JsonElement =
+    profilePushJson.encodeToJsonElement(payloads)
 
 @Serializable
 data class PinVerifyResult(
