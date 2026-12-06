@@ -1,5 +1,6 @@
 package com.nuvio.app
 
+import com.nuvio.app.core.ui.DesktopEscapePolicy
 import com.nuvio.app.navigation.LiveTvRoute
 import com.nuvio.app.navigation.CalendarRoute
 import com.nuvio.app.navigation.IptvHubRequest
@@ -1765,7 +1766,25 @@ internal fun MainAppContent(
                     )
                 }
 
-                PlatformEscapeShortcut(navigateBack)
+                // DR-43: Escape closes the topmost thing; at a tab root it does nothing (it used to jump to Home).
+                // Only Escape takes this road: controller B and NavDisplay's onBack keep navigateBack as it was.
+                PlatformEscapeShortcut {
+                    when (
+                        DesktopEscapePolicy.decide(
+                            overlayOpen = selectedPosterActionTarget != null || selectedContinueWatchingForActions != null,
+                            stackDepth = navBackStack.size,
+                        )
+                    ) {
+                        DesktopEscapePolicy.Action.CLOSE_OVERLAY -> {
+                            selectedPosterActionTarget = null
+                            selectedPosterAnchor = null
+                            selectedContinueWatchingForActions = null
+                            selectedContinueWatchingZoomAnchor = null
+                        }
+                        DesktopEscapePolicy.Action.POP -> navigateBack()
+                        DesktopEscapePolicy.Action.NOTHING -> Unit
+                    }
+                }
 
                 ControllerNavigationHost(
                     currentRoute = currentRoute,
