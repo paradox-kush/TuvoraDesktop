@@ -155,12 +155,12 @@ internal class TvConnectController(
         var relayFailure: RelayFailure? = null
         var refused = false
         val result = authorizer.authorize { record ->
-                _step.update { if (it is TvConnectStep.Authorizing) it.copy(sending = true) else it }
-                when (val outcome = deliverOnce(pairing, record)) {
-                    is Delivery.Done -> { delivery = outcome.status; outcome.status == DeliverStatus.DELIVERED }
-                    is Delivery.RelayDown -> { relayFailure = outcome.failure; false }
-                    Delivery.Refused -> { refused = true; false }
-                }
+            _step.update { if (it is TvConnectStep.Authorizing) it.copy(sending = true) else it }
+            when (val outcome = deliverOnce(pairing, record)) {
+                is Delivery.Done -> { delivery = outcome.status; outcome.status == DeliverStatus.DELIVERED }
+                is Delivery.RelayDown -> { relayFailure = outcome.failure; false }
+                Delivery.Refused -> { refused = true; false }
+            }
         }
         _step.value = when (result) {
             TvAuthorization.Delivered -> TvConnectStep.Sent(pairing.tvLabel)
