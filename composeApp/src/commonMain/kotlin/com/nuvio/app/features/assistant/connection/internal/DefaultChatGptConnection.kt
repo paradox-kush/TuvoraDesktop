@@ -27,7 +27,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.milliseconds
+import com.nuvio.app.features.assistant.internal.AssistantDeadlines
 
 /** Everything the shared connection needs from the platform. */
 internal class ConnectionPlatform(
@@ -48,7 +49,8 @@ internal class ConnectionPlatform(
 internal class DefaultChatGptConnection(
     private val platform: ConnectionPlatform,
     /** How long sign-in waits for the browser callback (the probe waited 15 min; a person needs a few). */
-    private val signInWait: Duration = 10.minutes,
+    /** DR-53: desktop is the only platform that connects through this class today. */
+    private val signInWait: Duration = AssistantDeadlines.connectWaitMs(AssistantDeadlines.ConnectSurface.DESKTOP).milliseconds,
     stallMillis: Long = ResponsesClient.DEFAULT_STALL_MILLIS,
     private val revokeBackoffMillis: List<Long> = listOf(1_000, 3_000),
 ) : ChatGptConnection {

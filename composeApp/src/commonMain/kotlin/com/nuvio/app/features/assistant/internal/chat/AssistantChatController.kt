@@ -271,7 +271,7 @@ class AssistantChatController(
 
     fun failureAction(turnId: String, action: FailureAction) {
         when (action) {
-            FailureAction.TRY_AGAIN -> tryAgain(turnId)
+            FailureAction.RETRY -> tryAgain(turnId)
             FailureAction.EDIT_REQUEST -> editRequest(turnId)
             FailureAction.SEE_PLANS -> host.openInBrowser(CHATGPT_PLANS_URL)
             FailureAction.MANAGE_USAGE -> host.openInBrowser(MANAGE_USAGE_URL)
@@ -358,7 +358,7 @@ class AssistantChatController(
                 showToast("Deleted.")
             }.onFailure {
                 _state.update { it.copy(screen = PanelScreen.RecentChats) }
-                showToast("Couldn't delete the chats. Try again.")
+                showToast("Couldn't delete the chats. Nothing was removed.")
             }
         }
     }

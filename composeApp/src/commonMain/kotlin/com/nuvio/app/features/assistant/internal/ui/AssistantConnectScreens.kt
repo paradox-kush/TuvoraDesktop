@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -21,7 +20,6 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +36,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioPrimaryButton
+import com.nuvio.app.core.ui.DialogButton
+import com.nuvio.app.core.ui.DialogButtonStyle
+import com.nuvio.app.core.ui.NuvioIconActionButton
+import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.assistant.internal.chat.AssistantChatController
 import com.nuvio.app.features.assistant.internal.chat.AssistantPanelState
@@ -76,7 +78,7 @@ internal fun ConnectScreens(state: AssistantPanelState, controller: AssistantCha
 private fun FirstRun(controller: AssistantChatController) {
     val c = MaterialTheme.nuvio.colors
     Box(
-        Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(c.accent.copy(alpha = 0.16f)),
+        Modifier.size(NuvioTokens.Space.s56).clip(MaterialTheme.nuvio.shapes.compactCard).background(c.surfaceCard),
         contentAlignment = Alignment.Center,
     ) { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = c.accent, modifier = Modifier.size(26.dp)) }
     Title(AssistantCopy.CONNECT_TITLE)
@@ -117,7 +119,7 @@ private fun ConnectFailed(reason: ConnectFailure, controller: AssistantChatContr
         QuietButton(AssistantCopy.NOT_NOW, onClick = controller::backToConnect, modifier = Modifier.fillMaxWidth())
     } else {
         NuvioPrimaryButton(
-            if (reason == ConnectFailure.CANCELLED) AssistantCopy.CONTINUE_WITH_CHATGPT else AssistantCopy.TRY_AGAIN,
+            if (reason == ConnectFailure.CANCELLED) AssistantCopy.CONTINUE_WITH_CHATGPT else AssistantCopy.RETRY,
             onClick = controller::connect,
         )
         QuietButton(AssistantCopy.NOT_NOW, onClick = controller::backToConnect, modifier = Modifier.fillMaxWidth())
@@ -155,7 +157,7 @@ internal fun SettingsScreen(state: AssistantPanelState, controller: AssistantCha
 internal fun DataNoticeBanner(controller: AssistantChatController) {
     val c = MaterialTheme.nuvio.colors
     Column(
-        Modifier.fillMaxWidth().background(c.surfaceCard, RoundedCornerShape(12.dp)).padding(12.dp),
+        Modifier.fillMaxWidth().background(c.surfaceCard, MaterialTheme.nuvio.shapes.compactCard).padding(NuvioTokens.Space.s12),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(AssistantCopy.DATA_NOTICE_BANNER_TITLE, style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
@@ -176,7 +178,7 @@ internal fun RecentChatsScreen(state: AssistantPanelState, controller: Assistant
             RecentChatsUi.Loading -> Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) { NuvioLoadingIndicator(size = 28.dp) }
             RecentChatsUi.Failed -> {
                 Body(AssistantCopy.RECENT_FAILED)
-                QuietButton(AssistantCopy.TRY_AGAIN, onClick = { controller.retryRecentChats() })
+                QuietButton(AssistantCopy.RETRY, onClick = { controller.retryRecentChats() })
             }
             is RecentChatsUi.Loaded -> {
                 if (recent.chats.isEmpty()) {
@@ -184,7 +186,7 @@ internal fun RecentChatsScreen(state: AssistantPanelState, controller: Assistant
                 } else {
                     recent.chats.forEach { chat ->
                         Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { controller.openChat(chat.id) }
+                            Modifier.fillMaxWidth().clip(MaterialTheme.nuvio.shapes.compactCard).clickable { controller.openChat(chat.id) }
                                 .padding(start = 12.dp, top = 10.dp, bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -192,17 +194,20 @@ internal fun RecentChatsScreen(state: AssistantPanelState, controller: Assistant
                                 Text(chat.title, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(chatDate(chat.lastMessageAtMs), style = MaterialTheme.typography.labelMedium, color = c.textMuted)
                             }
-                            IconButton(onClick = { controller.deleteChat(chat.id) }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = AssistantCopy.DELETE_THIS_CHAT, tint = c.textMuted, modifier = Modifier.size(18.dp))
-                            }
+                            NuvioIconActionButton(
+                                icon = Icons.Rounded.Delete,
+                                contentDescription = AssistantCopy.DELETE_THIS_CHAT,
+                                tint = c.textMuted,
+                                onClick = { controller.deleteChat(chat.id) },
+                            )
                         }
                     }
                     Spacer(Modifier.size(12.dp))
-                    Text(
-                        AssistantCopy.DELETE_CHATS,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = c.danger,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = controller::askDeleteChats).padding(8.dp),
+                    DialogButton(
+                        text = AssistantCopy.DELETE_CHATS,
+                        onClick = controller::askDeleteChats,
+                        style = DialogButtonStyle.Destructive,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }

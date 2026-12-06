@@ -21,8 +21,6 @@ import org.jetbrains.compose.resources.stringResource
 internal fun FrameWindowScope.MacosAppMenuBar(
     onCloseRequest: () -> Unit,
     onMinimizeRequest: () -> Unit,
-    /** Tuvora Assistant, when this build has it. No accelerator here: Cmd+J is handled once, by the assistant. */
-    onToggleAssistant: (() -> Unit)? = null,
 ) {
     if (DesktopHostOs.current != DesktopHostOs.MACOS) return
 
@@ -33,11 +31,6 @@ internal fun FrameWindowScope.MacosAppMenuBar(
                 shortcut = KeyShortcut(Key.W, meta = true),
                 onClick = onCloseRequest,
             )
-        }
-        if (onToggleAssistant != null) {
-            Menu("View") {
-                Item(text = "Tuvora Assistant    \u2318J", onClick = onToggleAssistant)
-            }
         }
         Menu(stringResource(Res.string.window_menu_window)) {
             Item(

@@ -90,6 +90,6 @@ internal sealed interface RefreshFailure {
     /** The refresh token is dead: tokens are cleared. */
     data class Terminal(override val error: ConnectionError) : RefreshFailure
 
-    /** Try again later; the stored tokens are kept. */
+    /** Retry later; the stored tokens are kept. */
     data class Transient(override val error: ConnectionError) : RefreshFailure
 }

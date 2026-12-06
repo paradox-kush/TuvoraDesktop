@@ -1,7 +1,6 @@
 package com.nuvio.app.features.assistant.internal.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,8 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -42,15 +39,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.DialogButton
+import com.nuvio.app.core.ui.DialogButtonStyle
+import com.nuvio.app.core.ui.DialogButtons
 import com.nuvio.app.core.ui.NuvioAsyncImage
+import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.nuvio
@@ -89,7 +88,7 @@ internal fun AnswerBlockView(turnId: String, block: AnswerBlock, state: Assistan
         is AnswerBlock.Stats -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             block.items.forEach { stat ->
                 Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(c.surfaceCard).padding(10.dp),
+                    Modifier.weight(1f).clip(MaterialTheme.nuvio.shapes.compactCard).background(c.surfaceCard).padding(NuvioTokens.Space.s10),
                 ) {
                     Text(ToolValues.display(stat.fact.value), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = c.textPrimary)
                     Text(factLabel(stat.fact.ref), style = MaterialTheme.typography.labelMedium, color = c.textSecondary, maxLines = 2)
@@ -153,7 +152,7 @@ internal fun AnswerBlockView(turnId: String, block: AnswerBlock, state: Assistan
                         Text(it, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                     }
                     if (p != null) {
-                        Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.surfaceElevated)) {
+                        Box(Modifier.fillMaxWidth().height(NuvioTokens.Space.s4).clip(MaterialTheme.nuvio.shapes.chip).background(c.surfaceElevated)) {
                             Box(Modifier.fillMaxWidth(p.percent / 100f).height(4.dp).background(c.accent))
                         }
                         p.episodesLeft?.let { Text(AssistantCopy.episodesLeft(it), style = MaterialTheme.typography.labelSmall, color = c.textMuted) }
@@ -192,19 +191,21 @@ private fun Marker() {
     Text(AssistantCopy.IN_ASSISTANTS_WORDS, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.nuvio.colors.textMuted)
 }
 
-private val TILE_TINTS = listOf(
-    Color(0xFF1F4E52), Color(0xFF6B2A1A), Color(0xFF26306E), Color(0xFF3A4152), Color(0xFF5C1E2C), Color(0xFF2C4A2A), Color(0xFF45275E),
-)
-
-/** A cover tile: the real image when it resolves, else the title on a quiet tint (never a fake cover). */
+/** A cover tile: the real image when it resolves, else the title on the card surface (never a fake cover). */
 @Composable
-internal fun PosterTile(title: String, imageUrl: String?, seed: String, modifier: Modifier = Modifier, wide: Boolean = false) {
-    val tint = TILE_TINTS[(seed.hashCode() and 0x7fffffff) % TILE_TINTS.size]
+internal fun PosterTile(
+    title: String,
+    imageUrl: String?,
+    @Suppress("UNUSED_PARAMETER") seed: String,
+    modifier: Modifier = Modifier,
+    wide: Boolean = false,
+) {
+    val c = MaterialTheme.nuvio.colors
     Box(
         modifier
             .aspectRatio(if (wide) 16f / 9f else 2f / 3f)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Brush.verticalGradient(listOf(tint, Color(0xFF111114)))),
+            .clip(MaterialTheme.nuvio.shapes.poster)
+            .background(c.surfaceCard),
         contentAlignment = Alignment.BottomCenter,
     ) {
         if (imageUrl != null) {
@@ -215,7 +216,7 @@ internal fun PosterTile(title: String, imageUrl: String?, seed: String, modifier
                 title,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = c.textPrimary,
                 textAlign = TextAlign.Center,
                 maxLines = 3,
                 modifier = Modifier.padding(8.dp).padding(bottom = 4.dp),
@@ -295,9 +296,9 @@ private fun LivePreviewCard(
         Spacer(Modifier.size(2.dp))
         if (reply.status == PreviewStatus.APPLY_FAILED) {
             // The reducer applies only a Live card: a fresh preview is one message away.
-            QuietButton(AssistantCopy.ASK_AGAIN, onClick = { controller.askAgain(turn.id) }, modifier = Modifier.fillMaxWidth(), enabled = turn.message != null && !busy)
+            QuietButton(AssistantCopy.RETRY, onClick = { controller.askAgain(turn.id) }, modifier = Modifier.fillMaxWidth(), enabled = turn.message != null && !busy)
         } else if (card.destructive) {
-            DestructiveGuard(applying = applying, enabled = !busy, onApply = { controller.apply(turn.id) }, onKeep = { controller.keep(turn.id) })
+            DestructiveConfirm(applying = applying, enabled = !busy, onApply = { controller.apply(turn.id) }, onKeep = { controller.keep(turn.id) })
         } else if (applying) {
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 NuvioLoadingIndicator(size = 20.dp)
@@ -321,29 +322,22 @@ private fun TabTile(tab: CollectionTabPreview) {
 }
 
 /**
- * Destructive guard (§3.0.1): Desktop has no `DestructiveConfirmDialog` twin, so the guard is inline — type the word
- * to confirm, "Keep it" first.
+ * A delete (DR-48): a plain destructive confirm on the card itself — "Keep it" first, then Delete in the destructive
+ * button (B5). No typed word and no hold; DR-33's typed word stays on Detach and Remove playlist only. Undo follows
+ * on the Done line when the server offers it.
  */
 @Composable
-private fun DestructiveGuard(applying: Boolean, enabled: Boolean, onApply: () -> Unit, onKeep: () -> Unit) {
-    val c = MaterialTheme.nuvio.colors
-    var typed by remember { mutableStateOf("") }
-    Text(AssistantCopy.DESTRUCTIVE_FOOTNOTE, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-    Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surfaceCard).border(1.dp, c.borderDefault, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        if (typed.isEmpty()) Text(AssistantCopy.DESTRUCTIVE_WORD, style = MaterialTheme.typography.bodyMedium, color = c.textMuted)
-        BasicTextField(typed, { typed = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.textPrimary), cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth())
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        QuietButton(AssistantCopy.KEEP_IT, onClick = onKeep, modifier = Modifier.weight(1f), enabled = !applying)
-        Box(
-            Modifier.weight(1f).heightIn(min = 40.dp).clip(PillShape)
-                .background(if (typed.trim().equals(AssistantCopy.DESTRUCTIVE_WORD, ignoreCase = true) && enabled && !applying) c.danger else c.danger.copy(alpha = 0.3f))
-                .clickable(enabled = typed.trim().equals(AssistantCopy.DESTRUCTIVE_WORD, ignoreCase = true) && enabled && !applying, onClick = onApply),
-            contentAlignment = Alignment.Center,
-        ) { Text(if (applying) AssistantCopy.APPLYING else AssistantCopy.APPLY, style = MaterialTheme.typography.labelLarge, color = Color.White) }
+private fun DestructiveConfirm(applying: Boolean, enabled: Boolean, onApply: () -> Unit, onKeep: () -> Unit) {
+    Text(AssistantCopy.DESTRUCTIVE_FOOTNOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.nuvio.colors.textSecondary)
+    DialogButtons {
+        DialogButton(text = AssistantCopy.KEEP_IT, onClick = onKeep, enabled = !applying)
+        DialogButton(
+            text = AssistantCopy.DELETE,
+            onClick = onApply,
+            style = DialogButtonStyle.Destructive,
+            enabled = enabled,
+            loading = applying,
+        )
     }
 }
 
@@ -423,18 +417,18 @@ internal fun FailureCard(turnId: String, failure: AssistantFailure, newest: Bool
         }
         Text(AssistantCopy.failureBody(failure.copy, failure), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
         if (!compact) {
-            val actions = failure.actions.filter { newest || it != com.nuvio.app.features.assistant.api.FailureAction.TRY_AGAIN }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                actions.forEachIndexed { i, action ->
-                    if (i == 0 && newest && failure.retry != RetryRule.Never) {
-                        Box(
-                            Modifier.heightIn(min = 40.dp).clip(PillShape).background(c.accent).clickable { controller.failureAction(turnId, action) }.padding(horizontal = 16.dp),
-                            contentAlignment = Alignment.Center,
-                        ) { Text(AssistantCopy.action(action), style = MaterialTheme.typography.labelLarge, color = c.onAccent) }
-                    } else {
-                        QuietButton(AssistantCopy.action(action), onClick = { controller.failureAction(turnId, action) })
-                    }
+            val actions = failure.actions.filter { newest || it != com.nuvio.app.features.assistant.api.FailureAction.RETRY }
+            if (actions.isNotEmpty()) DialogButtons {
+                // Secondary actions first, the main one (Retry when it can help) last — the dialog button order.
+                actions.drop(1).forEach { action ->
+                    QuietButton(AssistantCopy.action(action), onClick = { controller.failureAction(turnId, action) })
                 }
+                val main = actions.first()
+                DialogButton(
+                    text = AssistantCopy.action(main),
+                    onClick = { controller.failureAction(turnId, main) },
+                    style = if (newest && failure.retry != RetryRule.Never) DialogButtonStyle.Primary else DialogButtonStyle.Secondary,
+                )
             }
         }
     }

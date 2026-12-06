@@ -19,26 +19,29 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
+import com.nuvio.app.features.assistant.internal.AssistantDeadlines
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * `/api/assistant/tools` over Ktor. Every call carries its own 60 s whole-call limit (text requests, per the
- * bounded-load rule; never client-wide). A 401 refreshes the Tuvora session once and retries once. The manifest is
+ * `/api/assistant/tools` over Ktor. Every call carries its own whole-call limit (DR-53, never client-wide): 20 s for
+ * Apply and Undo (a call with a confirm token), 60 s for reads, the text-request rule. The limit is also held here,
+ * around the call, so a client without the timeout plugin still ends the wait. A 401 refreshes the Tuvora session once and retries once. The manifest is
  * cached for the process (the server says `max-age=3600`; it changes only with a nuvio-web deploy).
  */
 internal class KtorAssistantTools(
     private val http: HttpClient,
     private val session: TuvoraSessionPort,
-    private val callTimeoutMillis: Long = 60_000,
 ) : AssistantToolsPort {
     private var cachedManifest: ToolManifest? = null
 
     override suspend fun manifest(): ToolsResult<ToolManifest> {
         cachedManifest?.let { return ToolsResult.Ok(it) }
-        return authed { token ->
+        val limitMs = AssistantDeadlines.toolCallMs(confirm = null)
+        return authed(limitMs) { token ->
             http.get(url()) {
                 header(HttpHeaders.Authorization, "Bearer $token")
-                limit()
+                limit(limitMs)
             }
         }.then { status, body, retryAfter ->
             if (status != 200) return@then ToolsResult.Err(ToolsWire.httpError(status, body, retryAfter))
@@ -49,12 +52,13 @@ internal class KtorAssistantTools(
 
     override suspend fun call(tool: String, argumentsJson: String, confirm: String?): ToolsResult<ToolCallResponse> {
         val body = ToolsWire.requestBody(tool, argumentsJson, confirm)
-        return authed { token ->
+        val limitMs = AssistantDeadlines.toolCallMs(confirm)
+        return authed(limitMs) { token ->
             http.post(url()) {
                 header(HttpHeaders.Authorization, "Bearer $token")
                 contentType(ContentType.Application.Json)
                 setBody(body)
-                limit()
+                limit(limitMs)
             }
         }.then { status, text, retryAfter ->
             if (status != 200) return@then ToolsResult.Err(ToolsWire.httpError(status, text, retryAfter))
@@ -64,8 +68,8 @@ internal class KtorAssistantTools(
 
     private fun url() = session.webBaseUrl().trimEnd('/') + "/api/assistant/tools"
 
-    private fun io.ktor.client.request.HttpRequestBuilder.limit() {
-        if (http.pluginOrNull(HttpTimeout) != null) timeout { requestTimeoutMillis = callTimeoutMillis }
+    private fun io.ktor.client.request.HttpRequestBuilder.limit(limitMs: Long) {
+        if (http.pluginOrNull(HttpTimeout) != null) timeout { requestTimeoutMillis = limitMs }
     }
 
     private class Raw(val status: Int, val body: String, val retryAfter: String?)
@@ -75,7 +79,11 @@ internal class KtorAssistantTools(
         data class Failed(val error: ToolsError) : Sent
     }
 
-    private suspend fun authed(send: suspend (String) -> HttpResponse): Sent {
+    /** The whole call, refresh and retry included, ends within [limitMs]; past it the call failed (no answer). */
+    private suspend fun authed(limitMs: Long, send: suspend (String) -> HttpResponse): Sent =
+        withTimeoutOrNull(limitMs) { authedOnce(send) } ?: Sent.Failed(ToolsError.Network)
+
+    private suspend fun authedOnce(send: suspend (String) -> HttpResponse): Sent {
         val token = session.accessToken() ?: return Sent.Failed(ToolsError.NotSignedInToTuvora)
         val first = attempt(token, send)
         if (first !is Sent.Done || first.raw.status != 401) return first

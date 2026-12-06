@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.Icon
@@ -43,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.nuvio.app.core.contracts.AssistantPanelHost
 import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.core.ui.Chip
+import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.assistant.internal.chat.AssistantChatController
 import com.nuvio.app.features.assistant.internal.chat.AssistantPanelSizing
@@ -118,7 +119,7 @@ internal class AssistantPanelHostImpl(private val controller: AssistantChatContr
             contentAlignment = Alignment.Center,
         ) {
             Box(
-                Modifier.width(3.dp).height(44.dp).clip(RoundedCornerShape(2.dp))
+                Modifier.width(NuvioTokens.Space.s3).height(NuvioTokens.Space.s40).clip(MaterialTheme.nuvio.shapes.chip)
                     .background(if (hovered) MaterialTheme.nuvio.colors.borderDefault else MaterialTheme.nuvio.colors.borderSubtle.copy(alpha = 0f)),
             )
         }
@@ -127,18 +128,7 @@ internal class AssistantPanelHostImpl(private val controller: AssistantChatContr
     @Composable
     override fun EntryButton(modifier: Modifier) {
         val open by controller.isOpen.collectAsState()
-        val c = MaterialTheme.nuvio.colors
-        Row(
-            modifier
-                .clip(RoundedCornerShape(50))
-                .background(if (open) c.accent else c.surfaceElevated.copy(alpha = 0.72f))
-                .clickable(onClick = controller::toggle)
-                .padding(horizontal = 14.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = if (open) c.onAccent else c.accent, modifier = Modifier.size(18.dp))
-            Text(AssistantCopy.ENTRY_LABEL, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (open) c.onAccent else c.textPrimary)
-        }
+        // The top-bar layout's "Ask" (DR-47 entry 1, the same entry as the sidebar item): upstream's chip (C5).
+        Chip(label = AssistantCopy.ENTRY_LABEL, selected = open, onClick = controller::toggle, modifier = modifier)
     }
 }

@@ -87,6 +87,6 @@ data class SourceLink(val title: String, val url: String)
 sealed interface RecentChatsUi {
     data object Loading : RecentChatsUi
     data class Loaded(val chats: List<StoredChat>) : RecentChatsUi
-    /** "Couldn't open your earlier chats." + Try again — never drawn as "No chats yet" (§5). */
+    /** "Couldn't open your earlier chats." + Retry — never drawn as "No chats yet" (§5). */
     data object Failed : RecentChatsUi
 }

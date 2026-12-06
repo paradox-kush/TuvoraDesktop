@@ -1,7 +1,6 @@
 package com.nuvio.app.features.assistant.internal.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,9 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -27,7 +23,6 @@ import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,19 +36,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.DialogButton
+import com.nuvio.app.core.ui.DialogButtonStyle
+import com.nuvio.app.core.ui.DialogButtons
+import com.nuvio.app.core.ui.DialogSurface
+import com.nuvio.app.core.ui.NuvioIconActionButton
+import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.assistant.internal.chat.AssistantChatController
 import com.nuvio.app.features.assistant.internal.chat.AssistantPanelState
@@ -79,22 +76,29 @@ internal fun AssistantPanel(state: AssistantPanelState, controller: AssistantCha
         val connected = state.connection is ConnectionUi.SignedIn
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                state.screen == PanelScreen.ConfirmDisconnect -> ConfirmScreen(
-                    title = AssistantCopy.DISCONNECT_TITLE,
-                    body = AssistantCopy.DISCONNECT_BODY,
-                    confirm = AssistantCopy.DISCONNECT_CONFIRM,
-                    keep = AssistantCopy.DISCONNECT_KEEP,
-                    onConfirm = controller::confirmDisconnect,
-                    onKeep = controller::backToChat,
-                )
-                state.screen == PanelScreen.ConfirmDeleteChats -> ConfirmScreen(
-                    title = AssistantCopy.DELETE_CHATS_TITLE,
-                    body = AssistantCopy.deleteChatsBody(state.recentCount(), state.profileName),
-                    confirm = AssistantCopy.DELETE_CHATS,
-                    keep = AssistantCopy.KEEP_THEM,
-                    onConfirm = controller::confirmDeleteChats,
-                    onKeep = controller::showRecentChats,
-                )
+                // The confirms are upstream's dialog (E2) over the screen they came from.
+                state.screen == PanelScreen.ConfirmDisconnect -> {
+                    SettingsScreen(state, controller)
+                    ConfirmDialog(
+                        title = AssistantCopy.DISCONNECT_TITLE,
+                        body = AssistantCopy.DISCONNECT_BODY,
+                        confirm = AssistantCopy.DISCONNECT_CONFIRM,
+                        keep = AssistantCopy.DISCONNECT_KEEP,
+                        onConfirm = controller::confirmDisconnect,
+                        onKeep = controller::backToChat,
+                    )
+                }
+                state.screen == PanelScreen.ConfirmDeleteChats -> {
+                    RecentChatsScreen(state, controller)
+                    ConfirmDialog(
+                        title = AssistantCopy.DELETE_CHATS_TITLE,
+                        body = AssistantCopy.deleteChatsBody(state.recentCount(), state.profileName),
+                        confirm = AssistantCopy.DELETE_CHATS,
+                        keep = AssistantCopy.KEEP_THEM,
+                        onConfirm = controller::confirmDeleteChats,
+                        onKeep = controller::showRecentChats,
+                    )
+                }
                 state.screen == PanelScreen.RecentChats -> RecentChatsScreen(state, controller)
                 state.screen == PanelScreen.Settings -> SettingsScreen(state, controller)
                 !connected -> ConnectScreens(state, controller)
@@ -150,15 +154,14 @@ private fun PanelHeader(state: AssistantPanelState, controller: AssistantChatCon
 
 @Composable
 private fun HeaderIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
-        Icon(icon, contentDescription = label, tint = MaterialTheme.nuvio.colors.textPrimary, modifier = Modifier.size(20.dp))
-    }
+    NuvioIconActionButton(icon = icon, contentDescription = label, onClick = onClick)
 }
 
 /**
- * The composer (§4.2 keyboard): Enter sends, Shift+Enter is a new line, Up in an empty box recalls the last message,
- * ⌘/Ctrl+Enter applies the live preview when no guard is needed. While a turn works, Send is Stop; while a save runs,
- * Send is off.
+ * The composer (§4.2 keyboard), upstream's text field (C1) with an icon button (B4) to send: Enter sends, Up in an
+ * empty box recalls the last message, ⌘/Ctrl+Enter applies the live preview when it is not a delete. While a turn
+ * works, Send is Stop; while a save runs, Send does nothing. The field is single-line (C1 as upstream ships it), so
+ * Shift+Enter no longer adds a line.
  */
 @Composable
 private fun Composer(state: AssistantPanelState, controller: AssistantChatController) {
@@ -166,62 +169,34 @@ private fun Composer(state: AssistantPanelState, controller: AssistantChatContro
     val draft = state.thread?.draft.orEmpty()
     val working = state.thread?.workingTurn != null
     val writing = state.thread?.applyingTurn != null
-    var field by remember { mutableStateOf(TextFieldValue(draft)) }
-    if (field.text != draft) field = TextFieldValue(draft, TextRange(draft.length))
     val focus = remember { FocusRequester() }
     LaunchedEffect(state.open) { if (state.open) runCatching { focus.requestFocus() } }
+    val canSend = draft.isNotBlank() && !writing
 
-    Row(
+    NuvioInputField(
+        value = draft,
+        onValueChange = controller::draftChanged,
+        placeholder = AssistantCopy.COMPOSER_PLACEHOLDER,
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(c.surfaceCard)
-            .border(1.dp, c.borderSubtle, RoundedCornerShape(18.dp))
-            .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
-            if (draft.isEmpty()) {
-                Text(AssistantCopy.COMPOSER_PLACEHOLDER, style = MaterialTheme.typography.bodyLarge, color = c.textMuted)
-            }
-            BasicTextField(
-                value = field,
-                onValueChange = { next -> field = next; controller.draftChanged(next.text) },
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.textPrimary),
-                cursorBrush = SolidColor(c.accent),
-                maxLines = 6,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focus)
-                    .onPreviewKeyEvent { e ->
-                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when {
-                            e.key == Key.Enter && (e.isMetaPressed || e.isCtrlPressed) -> controller.applyLiveShortcut()
-                            e.key == Key.Enter && e.isShiftPressed -> false
-                            e.key == Key.Enter -> { if (!working && !writing) controller.send(); true }
-                            e.key == Key.DirectionUp && field.text.isEmpty() -> controller.recallLastMessage()
-                            else -> false
-                        }
-                    },
-            )
-        }
-        val canSend = draft.isNotBlank() && !writing
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(if (working || canSend) c.accent else c.surfaceElevated)
-                .clickable(enabled = working || canSend) { if (working) controller.stop() else controller.send() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (working) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
+            .focusRequester(focus)
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when {
+                    e.key == Key.Enter && (e.isMetaPressed || e.isCtrlPressed) -> controller.applyLiveShortcut()
+                    e.key == Key.Enter -> { if (!working && !writing) controller.send(); true }
+                    e.key == Key.DirectionUp && draft.isEmpty() -> controller.recallLastMessage()
+                    else -> false
+                }
+            },
+        trailingContent = {
+            NuvioIconActionButton(
+                icon = if (working) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
                 contentDescription = if (working) AssistantCopy.STOP else AssistantCopy.SEND,
-                tint = if (working || canSend) c.onAccent else c.textMuted,
-                modifier = Modifier.size(20.dp),
+                tint = if (working || canSend) c.accent else c.textMuted,
+                onClick = { if (working) controller.stop() else if (canSend) controller.send() },
             )
-        }
-    }
+        },
+    )
 }
 
 /** OpenAI's line, always visible while connected; after E2 it says the limit was reached (§6). */
@@ -241,23 +216,13 @@ private fun PlanLine(state: AssistantPanelState, controller: AssistantChatContro
     }
 }
 
-/** A full confirmation screen inside the panel (§7: never an AlertDialog). */
+/** A confirm (E2): upstream's dialog, the safe choice first and the destructive one in the destructive button (B5). */
 @Composable
-internal fun ConfirmScreen(title: String, body: String, confirm: String, keep: String, onConfirm: () -> Unit, onKeep: () -> Unit) {
-    val c = MaterialTheme.nuvio.colors
-    Column(Modifier.fillMaxSize().padding(top = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = c.textPrimary)
-        Text(body, style = MaterialTheme.typography.bodyLarge, color = c.textSecondary)
-        Spacer(Modifier.size(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            // "Keep" is the safe default and comes first.
-            com.nuvio.app.core.ui.NuvioPrimaryButton(text = keep, onClick = onKeep, modifier = Modifier.weight(1f))
-            Box(
-                Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp))
-                    .border(1.dp, c.danger.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
-                    .clickable(onClick = onConfirm),
-                contentAlignment = Alignment.Center,
-            ) { Text(confirm, style = MaterialTheme.typography.titleMedium, color = c.danger) }
+internal fun ConfirmDialog(title: String, body: String, confirm: String, keep: String, onConfirm: () -> Unit, onKeep: () -> Unit) {
+    DialogSurface(onDismissRequest = onKeep, title = title, message = body) {
+        DialogButtons {
+            DialogButton(text = keep, onClick = onKeep)
+            DialogButton(text = confirm, onClick = onConfirm, style = DialogButtonStyle.Destructive)
         }
     }
 }

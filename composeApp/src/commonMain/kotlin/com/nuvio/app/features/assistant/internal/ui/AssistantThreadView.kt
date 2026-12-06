@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.assistant.api.AnswerBlock
 import com.nuvio.app.features.assistant.api.AnswerPhase
@@ -95,21 +96,15 @@ internal fun ThreadView(state: AssistantPanelState, controller: AssistantChatCon
             item(key = END_KEY) { Spacer(Modifier.size(1.dp)) }
         }
         if (newBelow) {
-            Row(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).clip(PillShape)
-                    .background(MaterialTheme.nuvio.colors.surfaceElevated)
-                    // "New reply below" scrolls to it (live check gap 5: it only hid itself).
-                    .clickable {
-                        newBelow = false
-                        scope.launch { list.animateScrollToItem(endIndex) }
-                    }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = MaterialTheme.nuvio.colors.textPrimary, modifier = Modifier.size(16.dp))
-                Text(AssistantCopy.NEW_REPLY_BELOW, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.nuvio.colors.textPrimary)
-            }
+            // "New reply below" scrolls to it (live check gap 5: it only hid itself). Upstream's chip (C5).
+            ChipPill(
+                AssistantCopy.NEW_REPLY_BELOW,
+                onClick = {
+                    newBelow = false
+                    scope.launch { list.animateScrollToItem(endIndex) }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = NuvioTokens.Space.s6),
+            )
         }
     }
 }
@@ -169,7 +164,7 @@ private fun UserBubble(text: String) {
             color = c.textPrimary,
             modifier = Modifier
                 .widthIn(max = 320.dp)
-                .clip(BubbleShape)
+                .clip(MaterialTheme.nuvio.shapes.compactCard)
                 .background(c.surfaceCard)
                 .padding(horizontal = 14.dp, vertical = 9.dp),
         )
@@ -224,7 +219,7 @@ private fun AnswerView(turnId: String, reply: Reply.Answer, state: AssistantPane
         when (reply.phase) {
             is AnswerPhase.Cut -> {
                 QuietLine(AssistantCopy.CUT)
-                QuietButton(AssistantCopy.TRY_AGAIN, onClick = { controller.tryAgain(turnId) })
+                QuietButton(AssistantCopy.RETRY, onClick = { controller.tryAgain(turnId) })
             }
             is AnswerPhase.Streaming -> WorkingLine(state.statusLine, state.steps)
             AnswerPhase.Complete -> Unit

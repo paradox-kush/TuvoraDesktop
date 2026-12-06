@@ -840,7 +840,7 @@ internal fun DesktopHoverSidebar(
                         DesktopNavIcon(tab, label, Modifier.size(DesktopSidebarIconSize), color)
                     }
                 }
-                // Tuvora Assistant: opens the side panel (also Cmd/Ctrl+J and View > Assistant). Not a tab.
+                // Ask (DR-47 entry 1): opens the side panel; Cmd/Ctrl+J toggles it too. Not a tab.
                 com.nuvio.app.core.contracts.AssistantPanelAccess.current()?.let { assistant ->
                     val assistantOpen by assistant.isOpen.collectAsState()
                     DesktopSidebarItem(
