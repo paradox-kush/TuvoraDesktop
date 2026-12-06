@@ -30,13 +30,21 @@ internal fun playlistFormTitleOverride(editTitle: String, isEditing: () -> Boole
 internal class IptvSettingsNavigation(
     private val open: (SettingsPage) -> Unit,
     private val back: () -> Unit,
+    /** DR-40: open the IPTV hub on this playlist's Live TV tab (a no-op where there is no hub to open). */
+    private val openLiveTv: (String) -> Unit = {},
 ) {
     fun openPlaylistForm() = open(SettingsPage.IptvAddPlaylist)
     fun openContent() = open(SettingsPage.IptvContent)
     fun openCategoryChecklist() = open(SettingsPage.IptvCategoryChecklist)
 
-    /** A successful Add/Edit save returns to the playlist list the form was opened from. */
-    fun playlistFormDone() = back()
+    /**
+     * A successful Add/Edit save leaves the form (one pop). An edit returns to the playlist list it was opened
+     * from; an add then lands on the new playlist's Live TV (DR-40, [AfterSaveDestination]).
+     */
+    fun playlistFormDone(destination: AfterSaveDestination = AfterSaveDestination.BackToList) {
+        back()
+        if (destination is AfterSaveDestination.LiveTv) openLiveTv(destination.accountId)
+    }
 
     /** Process-death restore lost the page's plain-var target: leave the page. */
     fun bounceBackAfterRestore() = back()
@@ -79,7 +87,11 @@ internal object IptvSettingsSectionImpl : IptvSettingsSection {
         onNavigateBack: () -> Unit,
     ): Boolean {
         val xtreamState = (state as IptvSettingsStateHandle).xtream
-        val navigation = IptvSettingsNavigation(open = onPageChange, back = onNavigateBack)
+        val navigation = IptvSettingsNavigation(
+            open = onPageChange,
+            back = onNavigateBack,
+            openLiveTv = com.nuvio.app.navigation.IptvHubRequest::request,
+        )
         when (page) {
             SettingsPage.Iptv -> xtreamSettingsContent(
                 isTablet = isTablet,
