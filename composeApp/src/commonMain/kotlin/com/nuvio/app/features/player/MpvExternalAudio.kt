@@ -9,13 +9,14 @@ package com.nuvio.app.features.player
  * loadfile sets `stop_play` until the new file starts (player/loadfile.c `mp_set_playlist_entry`)
  * and `cmd_track_add` fails while it is set (player/command.c).
  *
- * On Desktop the in-app trailer popup (TrailerPlayer -> PlatformPlayerSurface -> the native
- * bridges) dropped the audio URL altogether, so `adaptive_separate` trailers played silent. The
- * native bridges now join this option with their own resume `start=` option in the `loadfile`.
+ * On Desktop every PlatformPlayerSurface caller (trailer popup, detail/home hero trailers, the
+ * hover trailer, and the full player for a ytId stream) dropped the audio URL altogether, so
+ * `adaptive_separate` sources played silent. The native bridges now join this option with their
+ * own resume `start=` option in the `loadfile` (Linux sets `start` as an option instead).
  *
  * `%n%` is mpv's fixed-length quoting (n = UTF-8 bytes, DOCS/man/mpv.rst): googlevideo URLs carry
  * `,` and `:` that would otherwise split the option list. The 4-argument `loadfile` form needs
- * mpv >= 0.38. The Windows hero trailer (NativeMpvSurfacePlayer) loads its audio the same way.
+ * mpv >= 0.38; the bridges fall back to the pre-0.38 form, then to no extra options.
  * Twin of NuvioMobile's MpvExternalAudio.
  */
 internal object MpvExternalAudio {
