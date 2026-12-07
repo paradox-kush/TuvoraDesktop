@@ -94,8 +94,7 @@ data class LookupWish(val name: String, val year: Int?, val type: TitleType)
 data class TitlesLookupArgs(val titles: List<LookupWish>) {
     companion object {
         const val MAX = 40
-        // Not NAME_MAX: that is a C macro (<limits.h>), and the exported ObjC header for Apple TV breaks on it.
-        const val TITLE_MAX_CHARS = 120
+        const val LOOKUP_TITLE_MAX = 120
 
         fun parse(raw: String): ArgsResult<TitlesLookupArgs> {
             val o = DeviceArgs.objectOf(raw) ?: return ArgsResult.Invalid("Arguments must be a JSON object.")
@@ -105,7 +104,7 @@ data class TitlesLookupArgs(val titles: List<LookupWish>) {
                 val item = element as? JsonObject
                 // A bare string is accepted as a name: the model sometimes flattens the list.
                 val name = (item?.get("name") ?: element).let { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
-                    ?.trim()?.take(TITLE_MAX_CHARS)
+                    ?.trim()?.take(LOOKUP_TITLE_MAX)
                 if (name.isNullOrEmpty()) { ignored += "titles item"; return@mapNotNull null }
                 val year = (item?.get("year") as? JsonPrimitive)?.let { it.intOrNull ?: it.content.trim().toIntOrNull() }
                 val type = when ((item?.get("type") as? JsonPrimitive)?.content?.lowercase()) {
@@ -156,7 +155,7 @@ data class WatchProgressArgs(val title: String) {
         fun parse(raw: String): ArgsResult<WatchProgressArgs> {
             val o = DeviceArgs.objectOf(raw) ?: return ArgsResult.Invalid("Arguments must be a JSON object.")
             val ignored = mutableListOf<String>()
-            val title = DeviceArgs.Reader(o, ignored, setOf("title")).string("title")?.trim()?.take(TitlesLookupArgs.TITLE_MAX_CHARS)
+            val title = DeviceArgs.Reader(o, ignored, setOf("title")).string("title")?.trim()?.take(TitlesLookupArgs.LOOKUP_TITLE_MAX)
             if (title.isNullOrEmpty()) return ArgsResult.Invalid("Give title: the name the person used.")
             return ArgsResult.Ok(WatchProgressArgs(title), ignored)
         }

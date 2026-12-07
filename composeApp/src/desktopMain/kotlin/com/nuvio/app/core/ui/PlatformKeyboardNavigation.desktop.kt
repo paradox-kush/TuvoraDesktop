@@ -105,6 +105,9 @@ private fun FocusManager.moveSpatialFocus(direction: ControllerDirection): Boole
         ControllerDirection.Up -> FocusDirection.Up
         ControllerDirection.Down -> FocusDirection.Down
     }
+    // A focused grid with its own cursor (the Live TV guide) takes the arrow first, unless a popup
+    // sits on top of it and owns the keys.
+    if (ComposePopupFocus.active == null && ArrowKeyClaim.handler?.invoke(composeDirection) == true) return true
     if (moveFocus(composeDirection)) return true
 
     // Nothing holds Compose focus (e.g. the spatial ring was cleared when a Compose-driven route
