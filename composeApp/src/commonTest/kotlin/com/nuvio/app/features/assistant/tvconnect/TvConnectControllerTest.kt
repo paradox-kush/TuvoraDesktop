@@ -70,7 +70,8 @@ class TvConnectControllerTest {
         override suspend fun authorize(deliver: suspend (ChatGptHandoverRecord) -> Boolean): TvAuthorization {
             calls++
             try {
-                if (record == null) awaitCancellation()
+                // No record: a sign-in that ends without a grant returns its outcome; with no outcome either, it never finishes.
+                if (record == null) return outcome ?: awaitCancellation()
                 val ok = deliver(record!!)
                 return outcome ?: if (ok) TvAuthorization.Delivered else TvAuthorization.NotDelivered
             } catch (e: kotlinx.coroutines.CancellationException) {
