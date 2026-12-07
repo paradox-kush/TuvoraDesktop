@@ -186,7 +186,7 @@ class AssistantPanelShotsTest {
         val host = AssistantPanelHostImpl(rig.controller)
         val scale = 2f
         val scene = ImageComposeScene((widthDp * scale).toInt(), (heightDp * scale).toInt(), Density(scale)) {
-            NuvioTheme(darkTheme = true) { host.Frame { FakeApp() } }
+            NuvioTheme(darkTheme = true) { host.Frame(onOpenTitle = { _, _, _ -> }) { FakeApp() } }
         }
         try {
             var t = 0L

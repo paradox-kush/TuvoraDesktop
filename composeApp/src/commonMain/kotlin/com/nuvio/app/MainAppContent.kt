@@ -2839,7 +2839,11 @@ internal fun MainAppContent(
 
             }
                     }
-            if (assistantPanel != null) assistantPanel.Frame(appContent) else appContent()
+            if (assistantPanel != null) {
+                assistantPanel.Frame(onOpenTitle = { type, id, name -> openPosterOrPlayLive(id, type, name, null) }, content = appContent)
+            } else {
+                appContent()
+            }
         }
 }
 

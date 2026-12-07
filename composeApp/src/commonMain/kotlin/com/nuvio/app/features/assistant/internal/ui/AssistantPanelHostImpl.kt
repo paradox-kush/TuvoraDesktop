@@ -27,6 +27,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import com.nuvio.app.features.assistant.internal.chat.PickTargets
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -66,12 +68,19 @@ internal class AssistantPanelHostImpl(
     override fun toggle() = controller.toggle()
 
     @Composable
-    override fun Frame(content: @Composable () -> Unit) {
+    override fun Frame(onOpenTitle: (type: String, id: String, name: String) -> Unit, content: @Composable () -> Unit) {
         val state by controller.state.collectAsState()
         // Esc: Stop while working, else close the panel (the chat is kept). Only while the panel is open.
         PlatformBackHandler(enabled = state.open) { controller.escape() }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val overlay = maxWidth < AssistantPanelSizing.OVERLAY_BELOW_WINDOW_DP.dp || state.fullWidth
+            // A poster opens its details page behind the panel; a panel that covers the app steps aside first.
+            val openPick: (String) -> Unit = { id ->
+                PickTargets.of(id, controller.state.value.titles[id])?.let { t ->
+                    if (overlay) controller.close()
+                    onOpenTitle(t.type, t.id, t.name)
+                }
+            }
             val target: Dp = when {
                 !state.open -> 0.dp
                 state.fullWidth -> maxWidth
@@ -82,11 +91,13 @@ internal class AssistantPanelHostImpl(
                 Box(Modifier.weight(1f).fillMaxHeight()) { content() }
                 if (!overlay && width > 0.dp) {
                     ResizeHandle(state.widthDp) { controller.setWidth(it) }
-                    PanelSurface(width, controller, state)
+                    CompositionLocalProvider(LocalOpenPick provides openPick) { PanelSurface(width, controller, state) }
                 }
             }
             if (overlay && width > 0.dp) {
-                Box(Modifier.align(Alignment.CenterEnd).zIndex(30f).shadow(24.dp)) { PanelSurface(width, controller, state) }
+                Box(Modifier.align(Alignment.CenterEnd).zIndex(30f).shadow(24.dp)) {
+                    CompositionLocalProvider(LocalOpenPick provides openPick) { PanelSurface(width, controller, state) }
+                }
             }
         }
     }
