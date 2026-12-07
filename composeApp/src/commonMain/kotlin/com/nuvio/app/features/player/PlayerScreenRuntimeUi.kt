@@ -661,6 +661,18 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             ) + " · " + org.jetbrains.compose.resources.getString(status.reason.resource())
             playerNotificationToken += 1L
         }
+        // B315: a live picture that stopped moving says so within LiveStallWatch.INDICATOR_AFTER_MS, before the ladder
+        // starts (6 s) and whatever the engine's own loading flag says. Same native-controls notice as the reconnect line.
+        val liveStall by freezeReconnector.stall.collectAsState()
+        LaunchedEffect(liveStall) {
+            if (liveStall != com.nuvio.app.core.analytics.LiveStallIndicator.STALLED || freezeReconnector.status.value != null) {
+                return@LaunchedEffect
+            }
+            playerNotificationMessage = org.jetbrains.compose.resources.getString(
+                nuvio.composeapp.generated.resources.Res.string.player_loading_buffering,
+            )
+            playerNotificationToken += 1L
+        }
         val singleUseLink = remember(activeVideoId, isLiveStream) {
             LiveLinkReconnectPolicy.modeFor(
                 isStalkerSource = activeVideoId?.let {
