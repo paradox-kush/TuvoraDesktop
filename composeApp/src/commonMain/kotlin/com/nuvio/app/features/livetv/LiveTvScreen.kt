@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import com.nuvio.app.controller.ControllerManager
 import com.nuvio.app.controller.rememberIsControllerNavigationActive
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1523,9 +1524,15 @@ fun LiveTvScreen(
                     // only exit a desktop viewer can see. It does nothing unless this screen
                     // answers the action, which is how Live TV became a room with no door on
                     // macOS/Windows. Inert on Android/iOS: they ignore both parameters.
-                    extras = liveNativeControls,
+                    extras = liveNativeControls.copy(guideKeys = !fullscreen),
                     onControlsEvent = { type, value ->
-                        if (type == "streamInfo") {
+                        if (type == "screenKey") {
+                            // Desktop: the controls page holds the keyboard; keys for the docked guide come through it.
+                            ControllerManager.notifyNavigationInput()
+                            // A menu or sheet over the guide: the guide must not move behind it.
+                            if (channelMenu == null && sheetTarget == null) guideKeys.onScreenKey(value.toInt())
+                            true
+                        } else if (type == "streamInfo") {
                             scope.launch { streamMediaInfo = controller?.getMediaInfo() ?: PlayerMediaInfo() }
                             true
                         } else if (type == "setPlaybackSpeed") {
@@ -1558,6 +1565,12 @@ fun LiveTvScreen(
                             onBack = if (isCatchUp) ::exitCatchUp else onBack,
                             // B123/F28: the native aspect button cycles the live picture.
                             onResizeMode = { changePicture(LiveFullscreenControlsPolicy.nextAspect(livePicture)) },
+                            dismissOverlay = {
+                                val open = channelMenu != null || sheetTarget != null
+                                channelMenu = null
+                                sheetTarget = null
+                                open
+                            },
                         )
                     },
                     onControllerReady = {
@@ -1945,7 +1958,7 @@ fun LiveTvScreen(
                     } else null,
                     keys = guideKeys,
                     // The cursor shows only while the keyboard or a gamepad is in use, as focus rings do.
-                    showKeyCursor = rememberIsControllerNavigationActive() && guideFocused,
+                    showKeyCursor = rememberIsControllerNavigationActive() && (guideFocused || guideKeys.cursor != null),
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -2053,9 +2066,11 @@ internal fun handleLiveTvPlayerControlsAction(
     setFullscreen: (Boolean) -> Unit,
     onBack: () -> Unit,
     onResizeMode: (() -> Unit)? = null,
+    /** Closes a menu or sheet open over the guide; true when one was open. Desktop's Escape arrives as Back. */
+    dismissOverlay: () -> Boolean = { false },
 ): Boolean = when (action) {
     PlayerControlsAction.Back -> {
-        if (fullscreen) setFullscreen(false) else onBack()
+        if (dismissOverlay()) Unit else if (fullscreen) setFullscreen(false) else onBack()
         true
     }
     PlayerControlsAction.ToggleFullscreen -> {
@@ -2314,6 +2329,7 @@ private fun LivePlayerSurface(
             audioDelayAvailable = extras.audioDelayAvailable,
             audioDelayMs = extras.audioDelayMs,
             audioDelayLabel = audioDelayLabel,
+            arrowKeysToScreen = extras.guideKeys,
         )
     }
     // Key by url so a channel switch cleanly re-initialises the engine.
@@ -2779,6 +2795,7 @@ internal data class LiveNativePlayerExtras(
     val speedLabel: String = "1x",
     val audioDelayAvailable: Boolean = false,
     val audioDelayMs: Int = 0,
+    /** The docked guide is on screen: the desktop controls page forwards the arrows, Enter and the menu key to it. */
+    val guideKeys: Boolean = false,
 )
 
-/** The guide's controller-engine node (desktop keyboard and gamepad). */

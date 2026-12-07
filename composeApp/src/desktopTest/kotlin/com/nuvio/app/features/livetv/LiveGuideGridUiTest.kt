@@ -8,7 +8,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.requestFocus
 import com.nuvio.app.core.ui.ArrowKeyClaim
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -325,7 +324,7 @@ class LiveGuideGridUiTest {
      * (which would jump out of the grid), and a real Enter key does what a click does.
      */
     @Test
-    fun `the focused guide claims the arrows and Enter watches`() = runComposeUiTest {
+    fun `the guide focuses itself, claims the arrows, and Enter watches`() = runComposeUiTest {
         val recorder = Recorder()
         val keys = LiveGuideKeys()
         val second = archiveChannel.copy(hasArchive = false)
@@ -350,13 +349,32 @@ class LiveGuideGridUiTest {
             }
         }
 
-        onNodeWithTag("guide").requestFocus()
+        // No click, no Tab: docked under the player the guide must take focus by itself, or the
+        // arrows stay with seek and volume and keyboard users cannot reach it.
         runOnIdle {
-            assertTrue(focused, "the guide must take focus")
+            assertTrue(focused, "the guide must take focus when it appears")
             assertEquals(true, ArrowKeyClaim.handler?.invoke(FocusDirection.Down), "Down moves the cursor inside the guide")
             assertEquals(false, ArrowKeyClaim.handler?.invoke(FocusDirection.Down), "Down from the last row leaves the guide")
         }
         onNodeWithTag("guide").performKeyInput { pressKey(Key.Enter) }
+
+        assertEquals(listOf(second), recorder.selected)
+    }
+
+    /** Desktop: keys arrive from the player's controls page as screenKey codes, not as Compose key events. */
+    @Test
+    fun `screen keys from the player page drive the cursor`() = runComposeUiTest {
+        val recorder = Recorder()
+        val keys = LiveGuideKeys()
+        val second = archiveChannel.copy(hasArchive = false)
+        showGuide(listOf(channel, second), listOf(programme), recorder, keys = keys)
+
+        runOnIdle {
+            assertTrue(keys.onScreenKey(LiveGuideKeys.SCREEN_KEY_DOWN))
+            assertEquals(false, keys.onScreenKey(LiveGuideKeys.SCREEN_KEY_DOWN), "the last row holds the cursor")
+            assertEquals(false, keys.onScreenKey(0), "an unknown code does nothing")
+            assertTrue(keys.onScreenKey(LiveGuideKeys.SCREEN_KEY_ENTER))
+        }
 
         assertEquals(listOf(second), recorder.selected)
     }

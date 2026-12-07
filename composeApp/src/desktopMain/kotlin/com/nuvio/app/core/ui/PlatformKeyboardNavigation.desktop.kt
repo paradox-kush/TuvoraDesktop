@@ -265,6 +265,28 @@ actual fun PlatformKeyboardNavigationHost() {
             val isPlayerActive = ControllerManager.screenContext.value.screenType ==
                 ControllerScreenType.Player
 
+            // A focused grid with its own cursor (the Live TV guide, docked under the player) owns
+            // the arrows and Enter ahead of playback keys; Space still plays/pauses.
+            val claim = ArrowKeyClaim.handler.takeIf { ComposePopupFocus.active == null }
+            if (claim != null && isPlayerActive) {
+                val claimed = when (event.keyCode) {
+                    KeyEvent.VK_LEFT -> FocusDirection.Left
+                    KeyEvent.VK_RIGHT -> FocusDirection.Right
+                    KeyEvent.VK_UP -> FocusDirection.Up
+                    KeyEvent.VK_DOWN -> FocusDirection.Down
+                    // The grid handles Enter as its own key event (what a click does), not play/pause.
+                    KeyEvent.VK_ENTER -> return@KeyEventDispatcher false
+                    else -> null
+                }
+                if (claimed != null) {
+                    ControllerManager.notifyNavigationInput()
+                    // At the grid's edge the key is spent: leaving would hand the arrows back to
+                    // seek and volume with no arrow-key way back in.
+                    if (claim(claimed)) ControllerSoundPlayer.playNavigate()
+                    return@KeyEventDispatcher true
+                }
+            }
+
             // Inside the player the arrows are playback controls, not focus movement.
             if (isPlayerActive) {
                 if (event.keyCode == KeyEvent.VK_SPACE || event.keyCode == KeyEvent.VK_ENTER) {

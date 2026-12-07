@@ -3,6 +3,7 @@ package com.nuvio.app.features.livetv
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,12 +108,36 @@ class LiveGuideKeys {
         return true
     }
 
+    /**
+     * A key the desktop player's controls page forwarded (it holds the keyboard while the player is
+     * on screen, docked guide included): 1-4 Up/Down/Left/Right, 5 Enter, 6 the menu key. The codes
+     * are the page's (`screenKeyForEvent` in player-ui/controls.js). False when nothing happened.
+     */
+    fun onScreenKey(code: Int): Boolean = when (code) {
+        SCREEN_KEY_UP -> move(GuideKeyNav.Key.UP)
+        SCREEN_KEY_DOWN -> move(GuideKeyNav.Key.DOWN)
+        SCREEN_KEY_LEFT -> move(GuideKeyNav.Key.LEFT)
+        SCREEN_KEY_RIGHT -> move(GuideKeyNav.Key.RIGHT)
+        SCREEN_KEY_ENTER -> activate()
+        SCREEN_KEY_MENU -> openChannelMenu()
+        else -> false
+    }
+
     /** The keyboard's long-press: the channel menu (Favourite, Hide, Move). */
     fun openChannelMenu(): Boolean {
         val b = binding ?: return false
         val at = resolve(b) ?: return false
         b.onChannelMenu(b.rows[at.row])
         return true
+    }
+
+    companion object {
+        const val SCREEN_KEY_UP = 1
+        const val SCREEN_KEY_DOWN = 2
+        const val SCREEN_KEY_LEFT = 3
+        const val SCREEN_KEY_RIGHT = 4
+        const val SCREEN_KEY_ENTER = 5
+        const val SCREEN_KEY_MENU = 6
     }
 
     /** The cursor re-anchored to the rows and window on screen now, or a fresh start. */
@@ -139,11 +164,14 @@ class LiveGuideKeys {
 /**
  * Makes the guide one keyboard focus target driven by [keys]: arrows move the cursor (and leave
  * the guide at its edges), Enter or gamepad A does what a click does, and the Menu key or
- * Shift+F10 opens the channel menu. A press anywhere in the guide also focuses it, so the keys
- * carry on from what was just clicked. [onFocused] reports whether the guide holds focus.
+ * Shift+F10 opens the channel menu. The guide takes focus when it appears (it sits docked under
+ * the player, where the arrows would otherwise seek and change volume), and a press anywhere in
+ * it focuses it again, so the keys carry on from what was just clicked. [onFocused] reports
+ * whether the guide holds focus.
  */
 fun Modifier.liveGuideKeyFocus(keys: LiveGuideKeys, onFocused: (Boolean) -> Unit): Modifier = composed {
     val requester = remember { FocusRequester() }
+    LaunchedEffect(requester) { runCatching { requester.requestFocus() } }
     this
         .pointerInput(requester) {
             awaitEachGesture {

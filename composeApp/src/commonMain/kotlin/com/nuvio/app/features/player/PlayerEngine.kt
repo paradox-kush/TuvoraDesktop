@@ -365,6 +365,11 @@ data class PlayerControlsState(
     val liveRewindEndMs: Long = 0L,
     /** F58: false hides the native Speed button (the live edge — LivePlaybackSpeedPolicy). */
     val speedAvailable: Boolean = true,
+    /**
+     * The hosting screen owns the arrows, Enter and the menu key (Live TV's docked guide). The desktop
+     * controls page holds the keyboard, so it forwards them as `screenKey` events instead of seeking.
+     */
+    val arrowKeysToScreen: Boolean = false,
     /** F4a: the engine can shift audio; the native Audio panel then shows its Audio Delay row. */
     val audioDelayAvailable: Boolean = false,
     val audioDelayMs: Int = 0,
