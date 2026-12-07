@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
@@ -44,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -67,6 +69,8 @@ private val ROW_HEIGHT = 64.dp
 private val MINUTE_WIDTH = 3.5.dp
 /** Narrower than this a REC badge is just its dot. */
 private val REC_BADGE_MIN_WIDTH = 70.dp
+/** The desktop keyboard focus ring (design system: 3 dp on keys, none on click). */
+private val KEY_FOCUS_RING = 3.dp
 private val NO_STARTS: Set<Long> = emptySet()
 private val SLOT_MINUTES = GuideTimeTravel.SLOT_MINUTES
 
@@ -112,6 +116,10 @@ fun LiveGuideGrid(
     recordedStarts: Map<String, Set<Long>> = emptyMap(),
     /** Press-and-hold on a programme; null where recordings do not exist (the cell then behaves exactly as before). */
     onProgrammeLongPress: ((LiveGuideChannel, XtreamProgram, XtreamCatchUp.ProgrammeAction) -> Unit)? = null,
+    /** Keyboard / gamepad cursor; null where the host has no key navigation (touch). */
+    keys: LiveGuideKeys? = null,
+    /** Draw the key cursor: only while the guide holds key focus, never after a click (design: a ring on keys, none on click). */
+    showKeyCursor: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.nuvio.colors
@@ -235,11 +243,50 @@ fun LiveGuideGrid(
         // (provider listing a channel twice), and a duplicate Compose `key` is a hard crash
         // (message-less SIGABRT on iOS). Keys stay unique regardless of the producer.
         val rows = remember(channels) { channels.distinctBy { it.contentId } }
+        if (keys != null) {
+            SideEffect {
+                keys.binding = LiveGuideKeys.Binding(
+                    rows = rows,
+                    playingContentId = currentContentId,
+                    programmesOf = programmesOf,
+                    nowMs = nowMs,
+                    windowStartMs = windowStartMs,
+                    windowEndMs = windowEndMs,
+                    onSelectChannel = onSelectChannel,
+                    onProgrammeAction = onProgrammeAction,
+                    onChannelMenu = onLongPressChannel,
+                )
+            }
+        }
+        LaunchedEffect(keys, showKeyCursor) { if (showKeyCursor) keys?.ensureCursor() }
+        val keyCursor = if (showKeyCursor) keys?.cursor else null
+        val density = LocalDensity.current
+        // Keep the cursor on screen: the row into the list's view, its programme into the lane's.
+        LaunchedEffect(keyCursor) {
+            val c = keyCursor ?: return@LaunchedEffect
+            val visible = listState.layoutInfo.visibleItemsInfo
+            val viewportEnd = listState.layoutInfo.viewportEndOffset
+            val fullyVisible = visible.filter { it.offset >= 0 && it.offset + it.size <= viewportEnd }.map { it.index }
+            if (c.row !in fullyVisible) {
+                val first = fullyVisible.firstOrNull() ?: 0
+                if (c.row < first) listState.animateScrollToItem(c.row)
+                else listState.animateScrollToItem((c.row - (fullyVisible.size - 1).coerceAtLeast(0)).coerceAtLeast(0))
+            }
+            val programme = GuideKeyNav.programmeAt(programmesOf(rows[c.row].contentId), c.timeMs, windowStartMs, windowEndMs)
+            val startMs = (programme?.startMs ?: c.timeMs).coerceAtLeast(windowStartMs)
+            val endMs = (programme?.endMs ?: c.timeMs).coerceAtMost(windowEndMs)
+            val startPx = with(density) { (MINUTE_WIDTH * ((startMs - windowStartMs) / 60_000L).toInt()).roundToPx() }
+            val endPx = with(density) { (MINUTE_WIDTH * ((endMs - windowStartMs) / 60_000L).toInt()).roundToPx() }
+            val viewport = timeScroll.viewportSize
+            if (viewport > 0 && (startPx < timeScroll.value || endPx > timeScroll.value + viewport)) {
+                timeScroll.animateScrollTo((startPx - with(density) { (MINUTE_WIDTH * SLOT_MINUTES).roundToPx() } / 2).coerceAtLeast(0))
+            }
+        }
         // K9: a channel un-hidden (Undo, or Settings) at the top of the visible rows comes back into
         // view instead of being inserted just above it.
         KeepRestoredItemsInView(listState, remember(rows) { rows.map { it.contentId } })
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-            items(rows, key = { it.contentId }) { channel ->
+            itemsIndexed(rows, key = { _, it -> it.contentId }) { index, channel ->
                 GuideRow(
                     channel = channel,
                     isCurrent = channel.contentId == currentContentId,
@@ -263,6 +310,7 @@ fun LiveGuideGrid(
                     onProgrammeAction = { programme, action -> onProgrammeAction(channel, programme, action) },
                     recordedStarts = recordedStarts[channel.contentId] ?: NO_STARTS,
                     onProgrammeLongPress = onProgrammeLongPress?.let { cb -> { programme, action -> cb(channel, programme, action) } },
+                    cursorTimeMs = keyCursor?.takeIf { it.row == index }?.timeMs,
                 )
             }
         }
@@ -318,6 +366,8 @@ private fun GuideRow(
     onProgrammeAction: (XtreamProgram, XtreamCatchUp.ProgrammeAction) -> Unit,
     recordedStarts: Set<Long> = NO_STARTS,
     onProgrammeLongPress: ((XtreamProgram, XtreamCatchUp.ProgrammeAction) -> Unit)? = null,
+    /** The key cursor's time when it sits on this row; the programme under it gets the focus ring. */
+    cursorTimeMs: Long? = null,
 ) {
     val rowBg = if (isCurrent) accent.copy(alpha = 0.10f) else surface
     Row(
@@ -424,6 +474,7 @@ private fun GuideRow(
                         textPrimary = textMuted,
                         textMuted = textMuted,
                         border = border,
+                        keyFocused = cursorTimeMs != null,
                     )
                 } else {
                     progs.forEach { prog ->
@@ -467,6 +518,8 @@ private fun GuideRow(
                             dangerColor = nowLineColor,
                             onInertClick = onClick,
                             onLongClick = onProgrammeLongPress?.let { cb -> { cb(prog, action) } },
+                            keyFocused = cursorTimeMs != null &&
+                                cursorTimeMs >= maxOf(prog.startMs, windowStartMs) && cursorTimeMs < prog.endMs,
                         )
                     }
                 }
@@ -506,7 +559,9 @@ private fun ProgrammeBlock(
     onInertClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     dangerColor: Color = MaterialTheme.nuvio.colors.danger,
+    keyFocused: Boolean = false,
 ) {
+    val focusColors = MaterialTheme.nuvio.colors
     Box(
         modifier = Modifier
             .offset(x = startX)
@@ -520,6 +575,19 @@ private fun ProgrammeBlock(
                 // still past, and colouring it like "now" would fight the now-line.
                 if (replayable && !isNow) {
                     Modifier.border(NuvioTokens.Border.thin, accent.copy(alpha = 0.55f), RoundedCornerShape(NuvioTokens.Radius.xs))
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                // The key cursor: the desktop focus ring (3 dp, focusRing). On the airing programme,
+                // filled with the accent, the ring is drawn in the text colour so it still shows.
+                if (keyFocused) {
+                    Modifier.border(
+                        KEY_FOCUS_RING,
+                        if (isNow) focusColors.textPrimary else focusColors.focusRing,
+                        RoundedCornerShape(NuvioTokens.Radius.xs),
+                    )
                 } else {
                     Modifier
                 },
