@@ -51,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import com.nuvio.app.controller.rememberIsControllerNavigationActive
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -447,6 +448,9 @@ fun LiveTvScreen(
     var sheetTarget by remember { mutableStateOf<ProgrammeSheetTarget?>(null) }
     // UX36: the channel a long-press menu (Favourite / Hide) is open for.
     var channelMenu by remember { mutableStateOf<LiveGuideChannel?>(null) }
+    // Desktop keyboard / gamepad: one engine node for the whole guide; the guide moves its own cursor.
+    val guideKeys = remember { LiveGuideKeys() }
+    var guideFocused by remember { mutableStateOf(false) }
     var catchUpNotice by remember { mutableStateOf<CatchUpNotice?>(null) }
     val isCatchUp = catchUp != null
     // F-3: mirror the replay state into sourceOwnership (declared with the reconnector above) on every applied composition.
@@ -1905,7 +1909,13 @@ fun LiveTvScreen(
                     onProgrammeLongPress = if (recordingController != null) {
                         { ch, programme, action -> sheetTarget = ProgrammeSheetTarget(ch, programme, action) }
                     } else null,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    keys = guideKeys,
+                    // The cursor shows only while the keyboard or a gamepad is in use, as focus rings do.
+                    showKeyCursor = rememberIsControllerNavigationActive() && guideFocused,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .liveGuideKeyFocus(guideKeys, onFocused = { guideFocused = it }),
                 )
             }
         }
@@ -2737,3 +2747,5 @@ internal data class LiveNativePlayerExtras(
     val audioDelayAvailable: Boolean = false,
     val audioDelayMs: Int = 0,
 )
+
+/** The guide's controller-engine node (desktop keyboard and gamepad). */
