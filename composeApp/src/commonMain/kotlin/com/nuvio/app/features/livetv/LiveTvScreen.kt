@@ -52,10 +52,13 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import com.nuvio.app.controller.ControllerManager
+import com.nuvio.app.core.ui.sheetActivateFocused
+import com.nuvio.app.core.ui.sheetMoveFocus
 import com.nuvio.app.controller.rememberIsControllerNavigationActive
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -1573,8 +1576,20 @@ fun LiveTvScreen(
                         if (type == "screenKey") {
                             // Desktop: the controls page holds the keyboard; keys for the docked guide come through it.
                             ControllerManager.notifyNavigationInput()
-                            // A menu or sheet over the guide: the guide must not move behind it.
-                            if (channelMenu == null && sheetTarget == null) guideKeys.onScreenKey(value.toInt())
+                            // A menu or sheet open over the guide takes the keys; the guide never moves behind it.
+                            when (val target = LiveScreenKeyRoute.route(value.toInt(), sheetOpen = channelMenu != null || sheetTarget != null)) {
+                                is LiveScreenKeyRoute.Target.Guide -> guideKeys.onScreenKey(target.code)
+                                is LiveScreenKeyRoute.Target.SheetMove -> sheetMoveFocus(
+                                    when (target.key) {
+                                        GuideKeyNav.Key.UP -> FocusDirection.Up
+                                        GuideKeyNav.Key.DOWN -> FocusDirection.Down
+                                        GuideKeyNav.Key.LEFT -> FocusDirection.Left
+                                        GuideKeyNav.Key.RIGHT -> FocusDirection.Right
+                                    },
+                                )
+                                LiveScreenKeyRoute.Target.SheetPress -> sheetActivateFocused()
+                                LiveScreenKeyRoute.Target.Ignore -> Unit
+                            }
                             true
                         } else if (type == "streamInfo") {
                             scope.launch { streamMediaInfo = controller?.getMediaInfo() ?: PlayerMediaInfo() }
