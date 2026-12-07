@@ -78,6 +78,54 @@ static void storeNextCreateStreamLavfOptions(JNIEnv *env, jstring options) {
     gNextCreateStreamLavfOptions = value;
 }
 
+// Extra `loadfile` per-file options (`opt1=v1,opt2=v2`) the NEXT player create loads its source with; empty = none. Set by
+// NativePlayerBridge.setLoadfileOptionsForNextCreate before EVERY create; consumed by that create, like the stream-lavf-o
+// above. Carries a split source's separate audio as `audio-files-append=%n%<url>` (Kotlin MpvExternalAudio): a trailer
+// popup's YouTube audio. It must ride the loadfile - mpv refuses a later `audio-add` while the load is pending.
+static std::mutex gNextCreateLoadfileOptionsLock;
+static std::string gNextCreateLoadfileOptions;
+
+static std::string takeNextCreateLoadfileOptions() {
+    std::lock_guard<std::mutex> guard(gNextCreateLoadfileOptionsLock);
+    std::string options;
+    options.swap(gNextCreateLoadfileOptions);
+    return options;
+}
+
+static void storeNextCreateLoadfileOptions(JNIEnv *env, jstring options) {
+    std::string value;
+    if (options != nullptr) {
+        const char *chars = env->GetStringUTFChars(options, nullptr);
+        if (chars != nullptr) {
+            value = chars;
+            env->ReleaseStringUTFChars(options, chars);
+        }
+    }
+    std::lock_guard<std::mutex> guard(gNextCreateLoadfileOptionsLock);
+    gNextCreateLoadfileOptions = value;
+}
+
+static std::string joinLoadfileOptions(const std::string &first, const std::string &second) {
+    if (first.empty()) return second;
+    if (second.empty()) return first;
+    return first + "," + second;
+}
+
+// `loadfile <url> replace -1 <options>` (mpv >= 0.38), falling back to the pre-0.38 `loadfile <url> replace <options>`
+// form; a bare `loadfile <url>` when there are no options. Returns the mpv error code of the last attempt.
+template <typename RunCommand>
+static int loadfileWithOptions(RunCommand runCommand, const char *url, const std::string &options) {
+    if (options.empty()) {
+        const char *bare[] = {"loadfile", url, nullptr};
+        return runCommand(bare);
+    }
+    const char *current[] = {"loadfile", url, "replace", "-1", options.c_str(), nullptr};
+    int result = runCommand(current);
+    if (result >= 0) return result;
+    const char *legacy[] = {"loadfile", url, "replace", options.c_str(), nullptr};
+    return runCommand(legacy);
+}
+
 @class PlayerMetalView;
 @class MpvWebPlayer;
 @class NuvioPlayerOpenGLLayer;
@@ -1923,18 +1971,23 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
         @throw [NSException exceptionWithName:@"PlayerBridgeError" reason:reason userInfo:nil];
     }
 
-    std::vector<const char *> command = {"loadfile", sourceUrl.UTF8String};
-    std::string loadOptions;
+    std::string startOption;
     if (initialPositionMs > 0) {
         char startBuffer[64];
         snprintf(startBuffer, sizeof(startBuffer), "start=%.3f", (double)initialPositionMs / 1000.0);
-        loadOptions = startBuffer;
-        command.push_back("replace");
-        command.push_back("-1");
-        command.push_back(loadOptions.c_str());
+        startOption = startBuffer;
     }
-    command.push_back(NULL);
-    int commandResult = mpv_command(_mpv, command.data());
+    // A split source's separate audio rides the loadfile (see gNextCreateLoadfileOptions).
+    const std::string extraLoadOptions = takeNextCreateLoadfileOptions();
+    mpv_handle *mpvHandle = _mpv;
+    auto runCommand = [mpvHandle](const char **args) { return mpv_command(mpvHandle, args); };
+    const char *url = sourceUrl.UTF8String;
+    int commandResult = loadfileWithOptions(runCommand, url, joinLoadfileOptions(startOption, extraLoadOptions));
+    if (commandResult < 0 && !extraLoadOptions.empty()) {
+        // Never lose the picture over the extra options: play the source as before, without them.
+        NSLog(@"[NativePlayer] loadfile with extra options failed (%s); loading without them", mpv_error_string(commandResult));
+        commandResult = loadfileWithOptions(runCommand, url, startOption);
+    }
     if (commandResult < 0) {
         NSString *reason = [NSString stringWithFormat:@"mpv loadfile failed: %s", mpv_error_string(commandResult)];
         @throw [NSException exceptionWithName:@"PlayerBridgeError" reason:reason userInfo:nil];
@@ -3608,6 +3661,15 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setStreamLavfOptio
     jstring options
 ) {
     storeNextCreateStreamLavfOptions(env, options);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setLoadfileOptionsForNextCreate(
+    JNIEnv *env,
+    jobject /* bridge */,
+    jstring options
+) {
+    storeNextCreateLoadfileOptions(env, options);
 }
 
 extern "C" JNIEXPORT void JNICALL

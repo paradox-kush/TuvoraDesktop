@@ -79,6 +79,54 @@ static void storeNextCreateStreamLavfOptions(JNIEnv *env, jstring options) {
     gNextCreateStreamLavfOptions = value;
 }
 
+// Extra `loadfile` per-file options (`opt1=v1,opt2=v2`) the NEXT player create loads its source with; empty = none. Set by
+// NativePlayerBridge.setLoadfileOptionsForNextCreate before EVERY create; consumed by that create, like the stream-lavf-o
+// above. Carries a split source's separate audio as `audio-files-append=%n%<url>` (Kotlin MpvExternalAudio): a trailer
+// popup's YouTube audio. It must ride the loadfile - mpv refuses a later `audio-add` while the load is pending.
+static std::mutex gNextCreateLoadfileOptionsLock;
+static std::string gNextCreateLoadfileOptions;
+
+static std::string takeNextCreateLoadfileOptions() {
+    std::lock_guard<std::mutex> guard(gNextCreateLoadfileOptionsLock);
+    std::string options;
+    options.swap(gNextCreateLoadfileOptions);
+    return options;
+}
+
+static void storeNextCreateLoadfileOptions(JNIEnv *env, jstring options) {
+    std::string value;
+    if (options != nullptr) {
+        const char *chars = env->GetStringUTFChars(options, nullptr);
+        if (chars != nullptr) {
+            value = chars;
+            env->ReleaseStringUTFChars(options, chars);
+        }
+    }
+    std::lock_guard<std::mutex> guard(gNextCreateLoadfileOptionsLock);
+    gNextCreateLoadfileOptions = value;
+}
+
+static std::string joinLoadfileOptions(const std::string &first, const std::string &second) {
+    if (first.empty()) return second;
+    if (second.empty()) return first;
+    return first + "," + second;
+}
+
+// `loadfile <url> replace -1 <options>` (mpv >= 0.38), falling back to the pre-0.38 `loadfile <url> replace <options>`
+// form; a bare `loadfile <url>` when there are no options. Returns the mpv error code of the last attempt.
+template <typename RunCommand>
+static int loadfileWithOptions(RunCommand runCommand, const char *url, const std::string &options) {
+    if (options.empty()) {
+        const char *bare[] = {"loadfile", url, nullptr};
+        return runCommand(bare);
+    }
+    const char *current[] = {"loadfile", url, "replace", "-1", options.c_str(), nullptr};
+    int result = runCommand(current);
+    if (result >= 0) return result;
+    const char *legacy[] = {"loadfile", url, "replace", options.c_str(), nullptr};
+    return runCommand(legacy);
+}
+
 namespace {
 
 JavaVM *gVm = nullptr;
@@ -1874,6 +1922,10 @@ JNIEXPORT void JNICALL NP(setStreamLavfOptionsForNextCreate)(JNIEnv *env, jobjec
     storeNextCreateStreamLavfOptions(env, options);
 }
 
+JNIEXPORT void JNICALL NP(setLoadfileOptionsForNextCreate)(JNIEnv *env, jobject, jstring options) {
+    storeNextCreateLoadfileOptions(env, options);
+}
+
 JNIEXPORT void JNICALL NP(setTlsVerifyForNextCreate)(JNIEnv *, jobject, jboolean verify) {
     gNextCreateTlsVerify.store(verify == JNI_TRUE);
 }
@@ -1927,6 +1979,8 @@ JNIEXPORT jlong JNICALL NP(create)(
 
     // Taken once, outside configure(): it runs per init attempt, and a retry attempt must open the same way.
     const std::string nextStreamLavfOptions = takeNextCreateStreamLavfOptions();
+    // A split source's separate audio rides the loadfile (see gNextCreateLoadfileOptions).
+    const std::string nextLoadfileOptions = takeNextCreateLoadfileOptions();
     auto configure = [&](mpv_handle *m, const char *gpuCtx, const char *hwdec) {
         // Surface mpv's own diagnostics (drained by the event thread).
         mpv_request_log_messages(m, nuvioDebug() ? "v" : "info");
@@ -2088,8 +2142,13 @@ JNIEXPORT jlong JNICALL NP(create)(
     player->eventThread = std::thread(runEventLoop, player);
 
     std::string url = jstringToUtf8(env, sourceUrl);
-    const char *cmd[] = {"loadfile", url.c_str(), nullptr};
-    mpv_command(player->mpv, cmd);
+    mpv_handle *mpvHandle = player->mpv;
+    auto runCommand = [mpvHandle](const char **args) { return mpv_command(mpvHandle, args); };
+    if (loadfileWithOptions(runCommand, url.c_str(), nextLoadfileOptions) < 0 && !nextLoadfileOptions.empty()) {
+        // Never lose the picture over the extra options (an older system libmpv): play the source without them.
+        NUVIO_LOG("loadfile with extra options failed; loading without them");
+        loadfileWithOptions(runCommand, url.c_str(), std::string());
+    }
 
     // Bring up the WebKitGTK controls overlay now so it can render the loading
     // screen (poster + title + spinner) over mpv's black frame while the stream

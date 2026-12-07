@@ -121,6 +121,8 @@ actual fun PlatformPlayerSurface(
     ) {
         NativePlayerSurface(
             sourceUrl = sourceUrl,
+            // A split source's separate audio (the trailer popup's YouTube audio): it rides the loadfile.
+            sourceAudioUrl = sourceAudioUrl,
             tlsVerify = tlsVerify,
             // A spent-after-first-open link (Stalker create_link): libmpv must not re-open it after a drop.
             streamLavfOptions = LiveLinkReconnectPolicy.modeFor(singleUseLink)
@@ -174,6 +176,7 @@ actual fun PlatformPlayerSurface(
 @Composable
 private fun NativePlayerSurface(
     sourceUrl: String,
+    sourceAudioUrl: String?,
     tlsVerify: Boolean,
     streamLavfOptions: String?,
     sourceAvailable: Boolean,
@@ -316,6 +319,7 @@ private fun NativePlayerSurface(
         nvidiaRtxSuperResolutionEnabled,
         streamLavfOptions,
         nvidiaRtxHdrEnabled,
+        sourceAudioUrl,
         hostFirstFullSizePaintComplete.value,
         initialPositionMs,
         initialPositionRequestKey,
@@ -334,6 +338,7 @@ private fun NativePlayerSurface(
             tlsVerify = tlsVerify,
             streamLavfOptions = streamLavfOptions,
             nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
+            sourceAudioUrl = sourceAudioUrl,
             onError = { message -> latestOnError.value(message) },
         )
         initialPositionRequestKey?.let { key ->
