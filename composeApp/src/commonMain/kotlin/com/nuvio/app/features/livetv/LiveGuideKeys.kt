@@ -201,3 +201,29 @@ fun Modifier.liveGuideKeyFocus(keys: LiveGuideKeys, onFocused: (Boolean) -> Unit
         }
         .focusable()
 }
+
+/**
+ * Where a key forwarded by the desktop player's controls page goes on the Live TV screen: the guide,
+ * or the channel menu / programme sheet open over it. Pure, so the split is tested without a player.
+ */
+object LiveScreenKeyRoute {
+    sealed interface Target {
+        data class Guide(val code: Int) : Target
+        data class SheetMove(val key: GuideKeyNav.Key) : Target
+        data object SheetPress : Target
+        data object Ignore : Target
+    }
+
+    fun route(code: Int, sheetOpen: Boolean): Target {
+        if (!sheetOpen) return Target.Guide(code)
+        return when (code) {
+            LiveGuideKeys.SCREEN_KEY_UP -> Target.SheetMove(GuideKeyNav.Key.UP)
+            LiveGuideKeys.SCREEN_KEY_DOWN -> Target.SheetMove(GuideKeyNav.Key.DOWN)
+            LiveGuideKeys.SCREEN_KEY_LEFT -> Target.SheetMove(GuideKeyNav.Key.LEFT)
+            LiveGuideKeys.SCREEN_KEY_RIGHT -> Target.SheetMove(GuideKeyNav.Key.RIGHT)
+            LiveGuideKeys.SCREEN_KEY_ENTER -> Target.SheetPress
+            // The menu key over an open menu, or anything unknown: nothing, and never the guide behind it.
+            else -> Target.Ignore
+        }
+    }
+}
