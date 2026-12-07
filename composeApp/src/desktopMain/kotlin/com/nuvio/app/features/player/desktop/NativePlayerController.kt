@@ -1875,6 +1875,8 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRe
         append(',')
         appendJsonField("holdToSpeedEnabled", holdToSpeedEnabled)
         append(',')
+        appendJsonField("arrowKeysToScreen", arrowKeysToScreen)
+        append(',')
         appendJsonField("holdToSpeedValue", holdToSpeedValue)
         append(',')
         appendJsonField("isFullscreen", isFullscreen)

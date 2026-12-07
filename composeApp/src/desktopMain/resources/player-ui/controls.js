@@ -3082,6 +3082,22 @@ const requestPlaybackState = (eventType, revealControls) => {
 const isInteractiveControlTarget = target => Boolean(
   target && target.closest && target.closest("button, input, textarea, select, a, [contenteditable='true']"),
 );
+// screenKey codes, shared with Kotlin (LiveGuideKeys.onScreenKey): 1-4 arrows, 5 Enter, 6 menu.
+const SCREEN_KEY_ENTER = 5;
+const screenKeyForEvent = event => {
+  if (event.metaKey || event.ctrlKey || event.altKey) return 0;
+  switch (event.code) {
+    case "ArrowUp": return event.shiftKey ? 0 : 1;
+    case "ArrowDown": return event.shiftKey ? 0 : 2;
+    case "ArrowLeft": return event.shiftKey ? 0 : 3;
+    case "ArrowRight": return event.shiftKey ? 0 : 4;
+    case "Enter":
+    case "NumpadEnter": return event.shiftKey ? 0 : SCREEN_KEY_ENTER;
+    case "ContextMenu": return 6;
+    case "F10": return event.shiftKey ? 6 : 0;
+    default: return 0;
+  }
+};
 const shortcutCommandForEvent = event => {
   if (event.metaKey || event.ctrlKey || event.altKey) return "";
   const isShift = Boolean(event.shiftKey);
@@ -4386,6 +4402,18 @@ document.addEventListener("keydown", event => {
   }
   if (isTextEntryTarget(event.target)) {
     return;
+  }
+  // A screen that hosts the player beside its own content (Live TV's docked guide) owns the arrows,
+  // Enter and the menu key; this page holds the keyboard, so it forwards them as screenKey events.
+  // Enter / menu still press a focused control of this page.
+  if (state.arrowKeysToScreen && !activeModal) {
+    const screenKey = screenKeyForEvent(event);
+    if (screenKey && !(screenKey >= SCREEN_KEY_ENTER && isInteractiveControlTarget(event.target))) {
+      event.preventDefault();
+      clearSpaceHoldTimerAndStopSpeedBoost();
+      send("screenKey", screenKey);
+      return;
+    }
   }
 
   if ((activeModal === "episodes" || activeModal === "sources") && (event.code === "ArrowLeft" || event.code === "ArrowRight")) {
