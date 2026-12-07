@@ -56,6 +56,7 @@ import com.nuvio.app.features.assistant.internal.chat.AssistantChatController
 import com.nuvio.app.features.assistant.internal.chat.AssistantPanelState
 import com.nuvio.app.features.assistant.internal.chat.ConnectionUi
 import com.nuvio.app.features.assistant.internal.chat.PanelScreen
+import com.nuvio.app.features.assistant.internal.tvconnect.TvConnectController
 
 /**
  * The side panel (PATTERN §4.2): header (New chat, Recent chats, width, close), then the connect screens or the
@@ -63,15 +64,23 @@ import com.nuvio.app.features.assistant.internal.chat.PanelScreen
  * [controller]; no I/O here.
  */
 @Composable
-internal fun AssistantPanel(state: AssistantPanelState, controller: AssistantChatController, modifier: Modifier = Modifier) {
+internal fun AssistantPanel(
+    state: AssistantPanelState,
+    controller: AssistantChatController,
+    modifier: Modifier = Modifier,
+    /** Settings › Connect a TV; null where this build has no TV relay. */
+    tvConnect: TvConnectController? = null,
+) {
     val c = MaterialTheme.nuvio.colors
+    var tvOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(state.screen) { if (state.screen != PanelScreen.Settings) tvOpen = false }
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(c.background)
             .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 12.dp),
     ) {
-        PanelHeader(state, controller)
+        PanelHeader(state, controller, tvOpen) { tvOpen = false }
         Spacer(Modifier.size(6.dp))
         val connected = state.connection is ConnectionUi.SignedIn
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -100,7 +109,8 @@ internal fun AssistantPanel(state: AssistantPanelState, controller: AssistantCha
                     )
                 }
                 state.screen == PanelScreen.RecentChats -> RecentChatsScreen(state, controller)
-                state.screen == PanelScreen.Settings -> SettingsScreen(state, controller)
+                state.screen == PanelScreen.Settings && tvOpen && tvConnect != null -> TvConnectScreen(tvConnect)
+                state.screen == PanelScreen.Settings -> SettingsScreen(state, controller, onConnectTv = if (tvConnect != null) ({ tvOpen = true }) else null)
                 !connected -> ConnectScreens(state, controller)
                 else -> Column(Modifier.fillMaxSize()) {
                     if (state.dataNoticeBanner) {
@@ -128,12 +138,12 @@ private fun AssistantPanelState.recentCount(): Int =
     (recent as? com.nuvio.app.features.assistant.internal.chat.RecentChatsUi.Loaded)?.chats?.size ?: 0
 
 @Composable
-private fun PanelHeader(state: AssistantPanelState, controller: AssistantChatController) {
+private fun PanelHeader(state: AssistantPanelState, controller: AssistantChatController, tvOpen: Boolean, closeTv: () -> Unit) {
     val c = MaterialTheme.nuvio.colors
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
         if (state.screen == PanelScreen.RecentChats || state.screen == PanelScreen.Settings) {
-            HeaderIcon(Icons.AutoMirrored.Rounded.ArrowBack, AssistantCopy.BACK_TO_CHAT, controller::backToChat)
-            Text(if (state.screen == PanelScreen.Settings) AssistantCopy.SETTINGS else AssistantCopy.RECENT_CHATS, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = c.textPrimary)
+            HeaderIcon(Icons.AutoMirrored.Rounded.ArrowBack, if (tvOpen) AssistantCopy.SETTINGS else AssistantCopy.BACK_TO_CHAT, if (tvOpen) closeTv else controller::backToChat)
+            Text(if (tvOpen) AssistantCopy.CONNECT_A_TV else if (state.screen == PanelScreen.Settings) AssistantCopy.SETTINGS else AssistantCopy.RECENT_CHATS, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = c.textPrimary)
         } else {
             Text(AssistantCopy.PANEL_TITLE, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = c.textPrimary)
         }
