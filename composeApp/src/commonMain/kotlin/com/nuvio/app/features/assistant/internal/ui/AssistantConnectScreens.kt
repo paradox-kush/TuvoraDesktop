@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.features.settings.SettingsSwitchRow
 import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtonStyle
@@ -147,13 +148,14 @@ private fun PlanNotice(email: String?, controller: AssistantChatController) {
 internal fun SettingsScreen(state: AssistantPanelState, controller: AssistantChatController, onConnectTv: (() -> Unit)? = null) {
     val c = MaterialTheme.nuvio.colors
     Column(Modifier.fillMaxSize().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(AssistantCopy.SETTINGS_WATCH_TITLE, style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
-                Body(AssistantCopy.SETTINGS_WATCH_BODY, muted = true)
-            }
-            androidx.compose.material3.Switch(checked = state.watchSharingOn, onCheckedChange = controller::setWatchSharing)
-        }
+        SettingsSwitchRow(
+            title = AssistantCopy.SETTINGS_WATCH_TITLE,
+            description = AssistantCopy.SETTINGS_WATCH_BODY,
+            checked = state.watchSharingOn,
+            isTablet = false,
+            horizontalPadding = 0.dp,
+            onCheckedChange = controller::setWatchSharing,
+        )
         if (onConnectTv != null) {
             Column(Modifier.fillMaxWidth().clip(MaterialTheme.nuvio.shapes.compactCard).clickable(onClick = onConnectTv).padding(vertical = 4.dp)) {
                 Text(AssistantCopy.CONNECT_A_TV, style = MaterialTheme.typography.titleSmall, color = c.textPrimary)

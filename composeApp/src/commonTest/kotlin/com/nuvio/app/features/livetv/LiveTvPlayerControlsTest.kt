@@ -85,4 +85,35 @@ class LiveTvPlayerControlsTest {
         assertTrue(handled, "Live TV answers the native aspect button")
         assertEquals(1, cycled)
     }
+
+    /**
+     * Desktop: the controls page holds the keyboard, so Escape on the channel menu arrives as the
+     * player's Back. It must close the menu, not drop the viewer out of Live TV behind it.
+     */
+    @Test
+    fun `Back closes an open menu before it leaves Live TV`() {
+        var left = false
+        var menuOpen = true
+
+        val handled = handleLiveTvPlayerControlsAction(
+            action = PlayerControlsAction.Back,
+            fullscreen = false,
+            setFullscreen = {},
+            onBack = { left = true },
+            dismissOverlay = { if (menuOpen) { menuOpen = false; true } else false },
+        )
+
+        assertTrue(handled)
+        assertFalse(menuOpen, "the menu must close")
+        assertFalse(left, "Live TV must stay open")
+
+        handleLiveTvPlayerControlsAction(
+            action = PlayerControlsAction.Back,
+            fullscreen = false,
+            setFullscreen = {},
+            onBack = { left = true },
+            dismissOverlay = { if (menuOpen) { menuOpen = false; true } else false },
+        )
+        assertTrue(left, "with nothing open, Back leaves as before")
+    }
 }

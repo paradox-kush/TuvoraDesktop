@@ -25,6 +25,7 @@ not a code-review maybe.** Phase 0 (this commit) lands the machinery; seams S1â€
 - [ ] Firewall crossings go through an extension point, not a direct reference. *(Konsist)*
 - [ ] Screens stay previewable via `PreviewFeatureWiring`.
 - [ ] Arch test green; `ArchBaseline` shrank or held (never grew).
+- [ ] Design test green (`DesignArchitectureTest`: no raw Material `TextButton`/`IconButton`/`AlertDialog`/spinner/toggle in fork files, DR-29); `DesignBaseline` shrank or held. At each upstream sync re-run `python3 scripts/design-ratchet/generate.py --upstream <merged Dev sha>`.
 - [ ] Tests red-first, green on `:composeApp:desktopTest` (where `ArchitectureTest` lives; what `build.yml` runs).
 
 ## The Android target is declared but dead (decision 2026-09-30)

@@ -129,6 +129,19 @@ internal object NativePlayerBridge {
     fun setStreamLavfOptionsForNextCreateSafely(options: String): Boolean =
         runCatching { setStreamLavfOptionsForNextCreate(options) }.isSuccess
 
+    /**
+     * Extra `loadfile` per-file options (`opt1=v1,opt2=v2`) the NEXT [create] loads its source with, joined after the
+     * bridge's own `start=`; empty = none. Carries a split source's separate audio as `audio-files-append=%n%<url>`
+     * ([com.nuvio.app.features.player.MpvExternalAudio]) - a trailer popup's YouTube audio, which was dropped and played
+     * silent. Consumed by that create. Use [setLoadfileOptionsForNextCreateSafely]: an older native library without the
+     * symbol must degrade (the source plays without the separate audio, as before), not crash.
+     */
+    private external fun setLoadfileOptionsForNextCreate(options: String)
+
+    /** True when the native library took the setting. */
+    fun setLoadfileOptionsForNextCreateSafely(options: String): Boolean =
+        runCatching { setLoadfileOptionsForNextCreate(options) }.isSuccess
+
     fun setStringPropertiesSafely(handle: Long, properties: List<Pair<String, String>>) {
         if (handle == 0L || properties.isEmpty()) return
         runCatching {

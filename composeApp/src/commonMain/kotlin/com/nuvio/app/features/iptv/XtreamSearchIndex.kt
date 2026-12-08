@@ -328,6 +328,12 @@ object XtreamSearchIndex {
      *  Sports Centre channel matcher's candidate pool. */
     suspend fun liveChannelsFor(account: XtreamAccount): List<XtreamChannel> = ensureChannels(account)
 
+    /**
+     * The lineup for a screen that DRAWS it (the docked guide's channel column, the hidden-items list): an
+     * unreadable lineup throws, so the screen shows Failed with Retry instead of "no channels". Shares the cache.
+     */
+    suspend fun liveChannelsOrThrow(account: XtreamAccount): List<XtreamChannel> = ensureChannelsStrict(account)
+
     fun resetForProfile() {
         synchronized(cacheLock) {
             channelCache.clear()

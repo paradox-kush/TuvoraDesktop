@@ -1,5 +1,6 @@
 package com.nuvio.app.features.iptv
 
+import com.nuvio.app.core.ui.NuvioActionLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,9 +86,11 @@ internal fun LivePinSuggestionsSettings(modifier: Modifier = Modifier) {
                         color = tokens.colors.textMuted,
                     )
                 }
-                TextButton(onClick = { confirming = true }, enabled = state.channels.isNotEmpty()) {
-                    Text(stringResource(Res.string.iptv_pin_suggest_clear_action), color = tokens.colors.accent)
-                }
+                NuvioActionLabel(
+                    text = stringResource(Res.string.iptv_pin_suggest_clear_action),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                    onClick = if (state.channels.isNotEmpty()) { { confirming = true } } else null,
+                )
             }
         } else {
             // The confirmation takes the row's place: a stray click cannot clear, and nothing floats over the list.
@@ -103,16 +105,20 @@ internal fun LivePinSuggestionsSettings(modifier: Modifier = Modifier) {
                     color = tokens.colors.textPrimary,
                     fontWeight = FontWeight.Medium,
                 )
-                TextButton(onClick = { confirming = false }) {
-                    Text(stringResource(Res.string.iptv_pin_suggest_clear_cancel), color = tokens.colors.textSecondary)
-                }
-                TextButton(onClick = {
-                    store.clearPlayCounts()
-                    confirming = false
-                    scope.launch { NuvioToastController.show(getString(Res.string.iptv_pin_suggest_clear_done)) }
-                }) {
-                    Text(stringResource(Res.string.iptv_pin_suggest_clear_action), color = tokens.colors.danger)
-                }
+                NuvioActionLabel(
+                    text = stringResource(Res.string.iptv_pin_suggest_clear_cancel),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                    onClick = { confirming = false },
+                )
+                NuvioActionLabel(
+                    text = stringResource(Res.string.iptv_pin_suggest_clear_action),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                    onClick = {
+                        store.clearPlayCounts()
+                        confirming = false
+                        scope.launch { NuvioToastController.show(getString(Res.string.iptv_pin_suggest_clear_done)) }
+                    },
+                )
             }
         }
         Text(

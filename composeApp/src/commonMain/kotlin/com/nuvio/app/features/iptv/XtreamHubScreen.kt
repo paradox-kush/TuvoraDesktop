@@ -1,5 +1,7 @@
 package com.nuvio.app.features.iptv
 
+import com.nuvio.app.core.ui.NuvioActionLabel
+import com.nuvio.app.core.ui.NuvioIconActionButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material3.TextButton
 import com.nuvio.app.core.ui.KeepRestoredItemsInView
 import com.nuvio.app.core.ui.LiveRecentActionTarget
 import com.nuvio.app.core.ui.NuvioToastController
@@ -34,7 +35,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,6 +52,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -614,7 +617,7 @@ private data class ChannelMenuTarget(val meta: MetaPreview, val inPersonalRail: 
 // --- header chrome ---------------------------------------------------------------
 
 @Composable
-private fun XtreamHubHeader(
+internal fun XtreamHubHeader(
     accounts: List<XtreamAccount>,
     selectedAccountId: String?,
     sections: List<XtreamHubSection>,
@@ -634,35 +637,46 @@ private fun XtreamHubHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap),
     ) {
-        sections.forEach { s ->
-            XtreamHubSectionChip(
-                label = stringResource(s.labelRes),
-                selected = section == s,
-                onClick = { onSelectSection(s) },
-            )
-        }
-        if (onOpenGuide != null) {
-            XtreamHubSectionChip(
-                label = stringResource(Res.string.compose_iptv_hub_guide),
-                selected = false,
-                onClick = onOpenGuide,
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        if (onSearch != null) {
-            IconButton(onClick = onSearch) {
-                Icon(
-                    imageVector = Icons.Filled.Search,
-                    contentDescription = stringResource(Res.string.compose_iptv_hub_search_open),
-                    tint = tokens.colors.textSecondary,
+        // The chips take what the search button and playlist picker leave, and scroll inside it: with the
+        // DR-39 Guide chip they no longer fit a narrow window, and a plain row squeezed the picker off the right edge.
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap),
+        ) {
+            sections.forEach { s ->
+                XtreamHubSectionChip(
+                    label = stringResource(s.labelRes),
+                    selected = section == s,
+                    onClick = { onSelectSection(s) },
+                )
+            }
+            if (onOpenGuide != null) {
+                XtreamHubSectionChip(
+                    label = stringResource(Res.string.compose_iptv_hub_guide),
+                    selected = false,
+                    onClick = onOpenGuide,
                 )
             }
         }
+        if (onSearch != null) {
+            NuvioIconActionButton(
+                icon = Icons.Filled.Search,
+                contentDescription = stringResource(Res.string.compose_iptv_hub_search_open),
+                tint = tokens.colors.textSecondary,
+                onClick = onSearch,
+            )
+        }
         // Always a dropdown so it's obvious you can switch playlists (and it lists all of them,
         // plus an "Add Playlist" entry so a second provider is one tap away).
-        XtreamAccountDropdown(accounts, selectedAccountId, onSelectAccount, onAddProvider)
+        // Capped so a long playlist name cannot push the chips to nothing; the name ellipsizes.
+        XtreamAccountDropdown(accounts, selectedAccountId, onSelectAccount, onAddProvider, Modifier.widthIn(max = PLAYLIST_PICKER_MAX_WIDTH))
     }
 }
+
+private val PLAYLIST_PICKER_MAX_WIDTH = 168.dp
 
 private val XtreamHubSection.labelRes: StringResource
     get() = when (this) {
@@ -705,6 +719,7 @@ private fun XtreamAccountDropdown(
     selectedAccountId: String?,
     onSelectAccount: (String) -> Unit,
     onAddPlaylist: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val fallbackLabel = stringResource(Res.string.compose_iptv_hub_playlist_fallback)
     val addPlaylistLabel = stringResource(Res.string.compose_settings_page_iptv_add_playlist)
@@ -720,6 +735,7 @@ private fun XtreamAccountDropdown(
         onSelected = { option ->
             if (option.key == ADD_PLAYLIST_OPTION_KEY) onAddPlaylist() else onSelectAccount(option.key)
         },
+        modifier = modifier,
     )
 }
 
@@ -865,13 +881,12 @@ private fun XtreamHubCategoryPage(
             modifier = Modifier.fillMaxWidth().padding(horizontal = sectionPadding, vertical = NuvioTokens.Space.s6),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = MaterialTheme.nuvio.colors.textPrimary,
-                )
-            }
+            NuvioIconActionButton(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                tint = MaterialTheme.nuvio.colors.textPrimary,
+                onClick = onBack,
+            )
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
@@ -881,7 +896,7 @@ private fun XtreamHubCategoryPage(
                 modifier = Modifier.weight(1f),
             )
             if (onHideGroup != null) {
-                TextButton(onClick = onHideGroup) { Text("Hide group") }
+                NuvioActionLabel(text = "Hide group", modifier = Modifier.padding(horizontal = NuvioTokens.Space.s8), onClick = onHideGroup)
             }
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {

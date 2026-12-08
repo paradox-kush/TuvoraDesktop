@@ -1,5 +1,7 @@
 package com.nuvio.app.features.iptv
 
+import com.nuvio.app.core.ui.NuvioActionLabel
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,7 +24,6 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -31,7 +32,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -279,7 +279,7 @@ internal fun IptvSetupPreviewPane(
                 ui.previewLoading || (outcome == null && controller.hasHeldCode()) -> Row(
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp, color = tokens.colors.accent)
+                    NuvioLoadingIndicator(modifier = Modifier.size(24.dp), color = tokens.colors.accent)
                     Text(stringResource(Res.string.provider_setup_preview_loading), style = MaterialTheme.typography.bodyLarge, color = tokens.colors.textSecondary)
                 }
                 preview != null -> {
@@ -348,9 +348,11 @@ internal fun IptvSetupPreviewPane(
                                 else stringResource(Res.string.provider_setup_add_to, selected?.name.orEmpty()),
                             )
                         }
-                        TextButton(onClick = { controller.cancel(); onCancelled() }, enabled = !ui.redeeming) {
-                            Text(stringResource(Res.string.provider_setup_cancel), color = tokens.colors.textSecondary)
-                        }
+                        NuvioActionLabel(
+                            text = stringResource(Res.string.provider_setup_cancel),
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            onClick = if (ui.redeeming) null else { { controller.cancel(); onCancelled() } },
+                        )
                     }
                 }
                 else -> {
@@ -366,9 +368,11 @@ internal fun IptvSetupPreviewPane(
                                 colors = ButtonDefaults.buttonColors(containerColor = tokens.colors.accent, contentColor = tokens.colors.onAccent),
                             ) { Text(stringResource(Res.string.action_retry)) }
                         }
-                        TextButton(onClick = { controller.cancel(); onCancelled() }) {
-                            Text(stringResource(Res.string.provider_setup_enter_other_code), color = tokens.colors.accent)
-                        }
+                        NuvioActionLabel(
+                            text = stringResource(Res.string.provider_setup_enter_other_code),
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            onClick = { controller.cancel(); onCancelled() },
+                        )
                     }
                 }
             }

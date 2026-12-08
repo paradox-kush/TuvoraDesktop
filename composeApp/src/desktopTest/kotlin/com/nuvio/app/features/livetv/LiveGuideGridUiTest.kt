@@ -2,6 +2,13 @@ package com.nuvio.app.features.livetv
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import com.nuvio.app.core.ui.ArrowKeyClaim
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -75,6 +82,7 @@ class LiveGuideGridUiTest {
         programmes: List<XtreamProgram>,
         recorder: Recorder,
         windowStartMs: Long = anchorMs,
+        keys: LiveGuideKeys? = null,
     ) {
         setContent {
             NuvioTheme {
@@ -89,6 +97,8 @@ class LiveGuideGridUiTest {
                     onSelectChannel = recorder.selected::add,
                     onProgrammeAction = { _, programme, action -> recorder.actions.add(programme to action) },
                     onTravel = recorder.travels::add,
+                    keys = keys,
+                    showKeyCursor = keys != null,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -215,5 +225,157 @@ class LiveGuideGridUiTest {
         onNodeWithText("Back to now").performClick()
 
         assertEquals(listOf(anchorMs), recorder.travels)
+    }
+
+    // --- keyboard / gamepad (desktop) ----------------------------------------------------------
+    //
+    // Enter must do exactly what a click on the same cell does; the cursor itself is GuideKeyNav's
+    // (GuideKeyNavTest). On desktop the controller focus engine feeds these keys in.
+
+    @Test
+    fun `Enter switches to the channel under the cursor`() = runComposeUiTest {
+        val recorder = Recorder()
+        val keys = LiveGuideKeys()
+        showGuide(listOf(channel, archiveChannel.copy(hasArchive = false)), listOf(programme), recorder, keys = keys)
+
+        runOnIdle { assertTrue(keys.activate()) }
+
+        assertEquals(listOf(channel), recorder.selected)
+    }
+
+    @Test
+    fun `Down then Enter switches to the next channel`() = runComposeUiTest {
+        val recorder = Recorder()
+        val keys = LiveGuideKeys()
+        val second = archiveChannel.copy(hasArchive = false)
+        showGuide(listOf(channel, second), listOf(programme), recorder, keys = keys)
+
+        runOnIdle { assertTrue(keys.move(GuideKeyNav.Key.DOWN)) }
+        runOnIdle { keys.activate() }
+
+        assertEquals(listOf(second), recorder.selected)
+    }
+
+    @Test
+    fun `keys at the guide's edge are left for the rest of the app`() = runComposeUiTest {
+        val recorder = Recorder()
+        val keys = LiveGuideKeys()
+        showGuide(listOf(channel), listOf(programme), recorder, keys = keys)
+
+        runOnIdle {
+            assertEquals(false, keys.move(GuideKeyNav.Key.UP), "Up from the top row must not be swallowed")
+            assertEquals(false, keys.move(GuideKeyNav.Key.DOWN), "Down from the last row must not be swallowed")
+        }
+    }
+
+    /** Same as clicking it: a finished programme on an archive channel replays, and does not also tune the channel. */
+    @Test
+    fun `Enter on a finished archive programme replays it`() = runComposeUiTest {
+        val recorder = Recorder()
+        val keys = LiveGuideKeys()
+        showGuide(listOf(archiveChannel), listOf(finished), recorder, windowStartMs = travelledAnchorMs, keys = keys)
+
+        runOnIdle {
+            keys.ensureCursor()
+            // One page back still shows now (the window is longer than a page), so the cursor
+            // starts at now, in the gap after the finished programme; Left steps onto it.
+            assertEquals(nowMs, keys.cursor?.timeMs)
+            assertTrue(keys.move(GuideKeyNav.Key.LEFT))
+            assertEquals(finished.startMs, keys.cursor?.timeMs)
+        }
+        runOnIdle { keys.activate() }
+
+        assertEquals(listOf(ProgrammeAction.REPLAY), recorder.actions.map { it.second })
+        assertTrue(recorder.selected.isEmpty(), "a replay must not also switch channel")
+    }
+
+    @Test
+    fun `the key menu opens the channel menu`() = runComposeUiTest {
+        val opened = mutableListOf<LiveGuideChannel>()
+        val keys = LiveGuideKeys()
+        setContent {
+            NuvioTheme {
+                LiveGuideGrid(
+                    channels = listOf(channel),
+                    currentContentId = channel.contentId,
+                    nowMs = nowMs,
+                    windowStartMs = anchorMs,
+                    catchUpDays = 0,
+                    programmesOf = { listOf(programme) },
+                    onNeedProgrammes = {},
+                    onSelectChannel = {},
+                    onLongPressChannel = opened::add,
+                    onProgrammeAction = { _, _, _ -> },
+                    onTravel = {},
+                    keys = keys,
+                    showKeyCursor = true,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        runOnIdle { assertTrue(keys.openChannelMenu()) }
+
+        assertEquals(listOf(channel), opened)
+    }
+
+    /**
+     * The desktop path end to end: the focused guide takes the arrows before Compose focus search
+     * (which would jump out of the grid), and a real Enter key does what a click does.
+     */
+    @Test
+    fun `the guide focuses itself, claims the arrows, and Enter watches`() = runComposeUiTest {
+        val recorder = Recorder()
+        val keys = LiveGuideKeys()
+        val second = archiveChannel.copy(hasArchive = false)
+        var focused = false
+        setContent {
+            NuvioTheme {
+                LiveGuideGrid(
+                    channels = listOf(channel, second),
+                    currentContentId = channel.contentId,
+                    nowMs = nowMs,
+                    windowStartMs = anchorMs,
+                    catchUpDays = 0,
+                    programmesOf = { listOf(programme) },
+                    onNeedProgrammes = {},
+                    onSelectChannel = recorder.selected::add,
+                    onProgrammeAction = { _, programme, action -> recorder.actions.add(programme to action) },
+                    onTravel = {},
+                    keys = keys,
+                    showKeyCursor = focused,
+                    modifier = Modifier.fillMaxSize().testTag("guide").liveGuideKeyFocus(keys, onFocused = { focused = it }),
+                )
+            }
+        }
+
+        // No click, no Tab: docked under the player the guide must take focus by itself, or the
+        // arrows stay with seek and volume and keyboard users cannot reach it.
+        runOnIdle {
+            assertTrue(focused, "the guide must take focus when it appears")
+            assertEquals(true, ArrowKeyClaim.handler?.invoke(FocusDirection.Down), "Down moves the cursor inside the guide")
+            assertEquals(false, ArrowKeyClaim.handler?.invoke(FocusDirection.Down), "Down from the last row leaves the guide")
+        }
+        onNodeWithTag("guide").performKeyInput { pressKey(Key.Enter) }
+
+        assertEquals(listOf(second), recorder.selected)
+    }
+
+    /** Desktop: keys arrive from the player's controls page as screenKey codes, not as Compose key events. */
+    @Test
+    fun `screen keys from the player page drive the cursor`() = runComposeUiTest {
+        val recorder = Recorder()
+        val keys = LiveGuideKeys()
+        val second = archiveChannel.copy(hasArchive = false)
+        showGuide(listOf(channel, second), listOf(programme), recorder, keys = keys)
+
+        runOnIdle {
+            assertTrue(keys.onScreenKey(LiveGuideKeys.SCREEN_KEY_DOWN))
+            assertEquals(false, keys.onScreenKey(LiveGuideKeys.SCREEN_KEY_DOWN), "the last row holds the cursor")
+            assertEquals(false, keys.onScreenKey(0), "an unknown code does nothing")
+            assertTrue(keys.onScreenKey(LiveGuideKeys.SCREEN_KEY_ENTER))
+        }
+
+        assertEquals(listOf(second), recorder.selected)
     }
 }

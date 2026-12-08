@@ -9,6 +9,7 @@ import com.nuvio.app.core.telemetry.api.PlaybackSignal
 import com.nuvio.app.core.telemetry.api.TelemetryAccess
 import com.nuvio.app.features.player.LivePlaybackStartupPolicy
 import com.nuvio.app.features.player.LiveSeekWindow
+import com.nuvio.app.features.player.MpvExternalAudio
 import com.nuvio.app.features.player.MpvLiveCache
 import com.nuvio.app.features.player.PlayerControlAddonSubtitleItem
 import com.nuvio.app.features.player.PlayerControlEpisodeItem
@@ -120,6 +121,10 @@ internal class NativePlayerController(
     // Same shape as applyTlsVerify: a test controller must not load the native library.
     private val applyStreamLavfOptions: (String) -> Unit =
         if (nativeCreate === defaultNativePlayerCreate) { options -> NativePlayerBridge.setStreamLavfOptionsForNextCreateSafely(options) } else { _ -> },
+    // Extra `loadfile` per-file options for the next create (a split source's separate audio, MpvExternalAudio).
+    // Same shape as applyTlsVerify: a test controller must not load the native library.
+    private val applyLoadfileOptions: (String) -> Unit =
+        if (nativeCreate === defaultNativePlayerCreate) { options -> NativePlayerBridge.setLoadfileOptionsForNextCreateSafely(options) } else { _ -> },
     private val isHostDisplayable: () -> Boolean = { host.isDisplayable },
     private val resolveHostView: () -> NativePlayerHostTarget = { AwtNativeViewResolver.resolveNativePlayerHost(host) },
     private val createWaitTimeoutMs: Long = 5_000L,
@@ -244,6 +249,8 @@ internal class NativePlayerController(
         // Non-null = a single-use link's `stream-lavf-o` (LiveLinkReconnectPolicy); null = the bridge's reconnect defaults.
         streamLavfOptions: String? = null,
         nvidiaRtxHdrEnabled: Boolean = false,
+        // A split source's separate audio (a YouTube trailer's adaptive audio); null = the source carries its own.
+        sourceAudioUrl: String? = null,
         onError: (String?) -> Unit,
     ) {
         val requestedHeaders = DesktopPlaybackUserAgent.openingHeaders(
@@ -273,6 +280,7 @@ internal class NativePlayerController(
                 tlsVerify = tlsVerify,
                 streamLavfOptions = streamLavfOptions,
                 nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
+                audioUrl = sourceAudioUrl,
                 onError = onError,
             )
         )
@@ -480,6 +488,10 @@ internal class NativePlayerController(
                     applyTlsVerify(pending.tlsVerify)
                     // Set before EVERY create (empty = defaults), so a previous source's value never leaks.
                     applyStreamLavfOptions(pending.streamLavfOptions.orEmpty())
+                    // Also before EVERY create: the separate audio rides the loadfile, never a later audio-add.
+                    applyLoadfileOptions(
+                        MpvExternalAudio.loadOption(pending.audioUrl).orEmpty(),
+                    )
                     nativeCreate(
                         hostTarget,
                         resolvedSource,
@@ -1412,6 +1424,7 @@ internal class NativePlayerController(
             tlsVerify = pending.tlsVerify,
             streamLavfOptions = pending.streamLavfOptions,
             nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
+            sourceAudioUrl = pending.audioUrl,
             onError = pending.onError,
         )
     }
@@ -1430,6 +1443,7 @@ internal class NativePlayerController(
             tlsVerify = pending.tlsVerify,
             streamLavfOptions = pending.streamLavfOptions,
             nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
+            sourceAudioUrl = pending.audioUrl,
             onError = pending.onError,
         )
     }
@@ -1791,6 +1805,7 @@ private data class PendingSource(
     val tlsVerify: Boolean,
     val streamLavfOptions: String?,
     val nvidiaRtxHdrEnabled: Boolean,
+    val audioUrl: String?,
     val onError: (String?) -> Unit,
 )
 
@@ -1874,6 +1889,8 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRe
         appendJsonField("playbackSpeedLabel", playbackSpeedLabel)
         append(',')
         appendJsonField("holdToSpeedEnabled", holdToSpeedEnabled)
+        append(',')
+        appendJsonField("arrowKeysToScreen", arrowKeysToScreen)
         append(',')
         appendJsonField("holdToSpeedValue", holdToSpeedValue)
         append(',')

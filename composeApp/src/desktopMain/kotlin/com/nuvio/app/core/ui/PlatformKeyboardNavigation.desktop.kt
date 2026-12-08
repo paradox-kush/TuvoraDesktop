@@ -105,6 +105,9 @@ private fun FocusManager.moveSpatialFocus(direction: ControllerDirection): Boole
         ControllerDirection.Up -> FocusDirection.Up
         ControllerDirection.Down -> FocusDirection.Down
     }
+    // A focused grid with its own cursor (the Live TV guide) takes the arrow first, unless a popup
+    // sits on top of it and owns the keys.
+    if (ComposePopupFocus.active == null && ArrowKeyClaim.handler?.invoke(composeDirection) == true) return true
     if (moveFocus(composeDirection)) return true
 
     // Nothing holds Compose focus (e.g. the spatial ring was cleared when a Compose-driven route
@@ -170,6 +173,12 @@ actual fun PlatformKeyboardNavigationHost() {
     val activeFocusManager = { ComposePopupFocus.active ?: focusManager }
 
     DesktopKeyboardShortcutHost()
+
+    // Forwarded keys (the player's controls page) press the control focused in an open sheet.
+    DisposableEffect(Unit) {
+        ComposePopupFocus.activateFocused = ::replayEnterAsKeyEvent
+        onDispose { ComposePopupFocus.activateFocused = null }
+    }
 
     // Controller polling + navigation feedback sounds. DesktopControllerInput normalises XInput
     // (Windows) and SDL2 (Linux/macOS) into the same spatial-engine events.
@@ -261,6 +270,49 @@ actual fun PlatformKeyboardNavigationHost() {
 
             val isPlayerActive = ControllerManager.screenContext.value.screenType ==
                 ControllerScreenType.Player
+
+            // A focused grid with its own cursor (the Live TV guide, docked under the player) owns
+            // the arrows and Enter ahead of playback keys; Space still plays/pauses.
+            // A sheet open over the player (a channel menu) owns the arrows and Enter, not seek/volume.
+            if (isPlayerActive && ComposePopupFocus.active != null) {
+                val sheetDirection = when (event.keyCode) {
+                    KeyEvent.VK_LEFT -> ControllerDirection.Left
+                    KeyEvent.VK_RIGHT -> ControllerDirection.Right
+                    KeyEvent.VK_UP -> ControllerDirection.Up
+                    KeyEvent.VK_DOWN -> ControllerDirection.Down
+                    // The ringed action row first; otherwise Compose presses its focused control.
+                    KeyEvent.VK_ENTER -> return@KeyEventDispatcher ControllerManager.dispatchKeyboardSelect()
+                    else -> null
+                }
+                if (sheetDirection != null) {
+                    ControllerManager.notifyNavigationInput()
+                    // Action rows ride the spatial engine's ring; forms fall back to Compose focus.
+                    val moved = ControllerManager.dispatchKeyboardNavigation(sheetDirection) ||
+                        activeFocusManager().moveSpatialFocus(sheetDirection)
+                    if (moved) ControllerSoundPlayer.playNavigate()
+                    return@KeyEventDispatcher true
+                }
+            }
+
+            val claim = ArrowKeyClaim.handler.takeIf { ComposePopupFocus.active == null }
+            if (claim != null && isPlayerActive) {
+                val claimed = when (event.keyCode) {
+                    KeyEvent.VK_LEFT -> FocusDirection.Left
+                    KeyEvent.VK_RIGHT -> FocusDirection.Right
+                    KeyEvent.VK_UP -> FocusDirection.Up
+                    KeyEvent.VK_DOWN -> FocusDirection.Down
+                    // The grid handles Enter as its own key event (what a click does), not play/pause.
+                    KeyEvent.VK_ENTER -> return@KeyEventDispatcher false
+                    else -> null
+                }
+                if (claimed != null) {
+                    ControllerManager.notifyNavigationInput()
+                    // At the grid's edge the key is spent: leaving would hand the arrows back to
+                    // seek and volume with no arrow-key way back in.
+                    if (claim(claimed)) ControllerSoundPlayer.playNavigate()
+                    return@KeyEventDispatcher true
+                }
+            }
 
             // Inside the player the arrows are playback controls, not focus movement.
             if (isPlayerActive) {
