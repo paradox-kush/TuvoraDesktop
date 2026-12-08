@@ -53,6 +53,8 @@ actual fun createPlatformAssistant(
         today = { java.time.LocalDate.now().toString() },
         region = { TurnContextPolicy.regionFromLocale(host.regionCode()) },
     )
+    // F17: "Sign in to Tuvora" (the gate, the failure card) closes the panel, then the shell opens Settings > Account.
+    val signInRequests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val controller = AssistantChatController(
         connection = createDesktopChatGptConnection(dataDir),
         tools = KtorAssistantTools(http, session),
@@ -64,6 +66,7 @@ actual fun createPlatformAssistant(
         newChatId = { UUID.randomUUID().toString() },
         deviceTools = deviceTools,
         prefs = DesktopAssistantPrefs(dataDir.resolve("assistant-prefs.json")),
+        onSignInToTuvora = { signInRequests.tryEmit(Unit) },
     )
     installToggleShortcut(controller::toggle)
     val tvConnect = TvConnectController(
@@ -73,7 +76,7 @@ actual fun createPlatformAssistant(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
         nowMs = System::currentTimeMillis,
     )
-    return AssistantPanelHostImpl(controller, tvConnect)
+    return AssistantPanelHostImpl(controller, tvConnect, session.signedInToTuvora, signInRequests)
 }
 
 /**

@@ -52,6 +52,8 @@ import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.assistant.internal.AskAccountGatePolicy
+import com.nuvio.app.features.assistant.internal.AskChatPage
 import com.nuvio.app.features.assistant.internal.chat.AssistantChatController
 import com.nuvio.app.features.assistant.internal.chat.AssistantPanelState
 import com.nuvio.app.features.assistant.internal.chat.ConnectionUi
@@ -70,6 +72,8 @@ internal fun AssistantPanel(
     modifier: Modifier = Modifier,
     /** Settings › Connect a TV; null where this build has no TV relay. */
     tvConnect: TvConnectController? = null,
+    /** F17: this device holds a real Tuvora session. False shows the sign-in gate instead of the connect screens or the chat. */
+    signedInToTuvora: Boolean = true,
 ) {
     val c = MaterialTheme.nuvio.colors
     var tvOpen by remember { mutableStateOf(false) }
@@ -82,7 +86,8 @@ internal fun AssistantPanel(
     ) {
         PanelHeader(state, controller, tvOpen) { tvOpen = false }
         Spacer(Modifier.size(6.dp))
-        val connected = state.connection is ConnectionUi.SignedIn
+        val chatPage = AskAccountGatePolicy.page(signedInToTuvora, state.connection)
+        val connected = chatPage == AskChatPage.Chat
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 // The confirms are upstream's dialog (E2) over the screen they came from.
@@ -111,6 +116,12 @@ internal fun AssistantPanel(
                 state.screen == PanelScreen.RecentChats -> RecentChatsScreen(state, controller)
                 state.screen == PanelScreen.Settings && tvOpen && tvConnect != null -> TvConnectScreen(tvConnect)
                 state.screen == PanelScreen.Settings -> SettingsScreen(state, controller, onConnectTv = if (tvConnect != null) ({ tvOpen = true }) else null)
+                chatPage == AskChatPage.Gate -> AskAccountGate(
+                    chatGptConnected = state.connection is ConnectionUi.SignedIn,
+                    onSignIn = controller::signInToTuvora,
+                    // The draft is kept for the next open in this session.
+                    onNotNow = controller::close,
+                )
                 !connected -> ConnectScreens(state, controller)
                 else -> Column(Modifier.fillMaxSize()) {
                     if (state.dataNoticeBanner) {

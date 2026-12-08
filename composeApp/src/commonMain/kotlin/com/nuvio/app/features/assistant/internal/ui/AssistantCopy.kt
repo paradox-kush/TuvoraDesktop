@@ -151,6 +151,17 @@ internal object AssistantCopy {
     const val STALE_BODY = "This was edited after the first preview was made — maybe on another device. Here's the fresh version. Nothing has been saved yet."
     const val COVERS_ON_APPLY = "Cover appears once saved"
 
+    // F17 (ASK_SHEET_POLISH_DESIGN.md 4.4, owner decision A): Ask is offered without a Tuvora account and says so at the door.
+    const val NEEDS_ACCOUNT_TITLE = "Ask needs a Tuvora account"
+    const val NEEDS_ACCOUNT_BODY =
+        "Ask works on what's saved to your Tuvora account: your collections, Home rows and playlists. This device isn't signed in to one."
+    const val NEEDS_ACCOUNT_MIDCHAT_BODY =
+        "You're signed out of Tuvora on this device, so Ask can't reach your collections, Home rows or playlists. " +
+            "Nothing was changed; your request is still here."
+    const val NEEDS_ACCOUNT_NOTE = "Signing in takes you to Settings \u203A Account. Your chats stay on this device."
+    const val GATE_CHATGPT_CONNECTED = "ChatGPT: connected. It stays connected."
+    const val SIGN_IN_TO_TUVORA = "Sign in to Tuvora"
+
     // Connect a TV (PAIRING_CONTRACT §1, §4, §5; wording as the contract gives it)
     const val CONNECT_A_TV = "Connect a TV"
     const val PAIRING_CHECK_CODE = "Check it matches your TV"
@@ -177,6 +188,7 @@ internal object AssistantCopy {
         FailureCopy.T7_NOT_IN_REGION -> "That service isn't listed there"
         FailureCopy.T8_TITLE_DATABASE -> "Couldn't reach the title database"
         FailureCopy.G1_SCRAMBLED -> "Couldn't show that answer"
+        FailureCopy.T9_NEEDS_TUVORA_ACCOUNT -> NEEDS_ACCOUNT_TITLE
         FailureCopy.U1_UNDO_CHANGED -> "Couldn't put it back"
     }
 
@@ -196,6 +208,7 @@ internal object AssistantCopy {
         FailureCopy.T6_TOO_MUCH -> "That's more than one change can hold. Try a smaller change."
         FailureCopy.T7_NOT_IN_REGION -> "So a tab for it would be empty there."
         FailureCopy.T8_TITLE_DATABASE -> "It didn't answer, so there were no real titles to show, and we don't show made-up ones. Nothing was changed."
+        FailureCopy.T9_NEEDS_TUVORA_ACCOUNT -> NEEDS_ACCOUNT_MIDCHAT_BODY
         FailureCopy.G1_SCRAMBLED -> "ChatGPT replied, but not in a shape Tuvora can draw, and we don't show half an answer as if it were whole. Nothing was changed."
         FailureCopy.U1_UNDO_CHANGED -> "It changed after you applied it, or the time for Undo ran out. Nothing was changed."
     }
@@ -209,6 +222,7 @@ internal object AssistantCopy {
         FailureAction.CONTINUE_WITH_CHATGPT -> CONTINUE_WITH_CHATGPT
         FailureAction.OPEN_PLAYLIST_SETTINGS -> "Edit request"
         FailureAction.PICK_ANOTHER_COUNTRY -> "Pick another country"
+        FailureAction.SIGN_IN_TO_TUVORA -> SIGN_IN_TO_TUVORA
         FailureAction.OK -> "OK"
     }
 }

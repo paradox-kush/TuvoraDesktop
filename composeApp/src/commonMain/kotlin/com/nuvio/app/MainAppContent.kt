@@ -2840,7 +2840,12 @@ internal fun MainAppContent(
             }
                     }
             if (assistantPanel != null) {
-                assistantPanel.Frame(onOpenTitle = { type, id, name -> openPosterOrPlayLive(id, type, name, null) }, content = appContent)
+                assistantPanel.Frame(
+                    onOpenTitle = { type, id, name -> openPosterOrPlayLive(id, type, name, null) },
+                    // F17: "Sign in to Tuvora" lands on Settings > Account, upstream's own sign-in surface.
+                    onOpenSignIn = { navController.navigate(AccountSettingsRoute(accountSettingsTitle)) },
+                    content = appContent,
+                )
             } else {
                 appContent()
             }

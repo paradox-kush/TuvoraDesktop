@@ -2,6 +2,7 @@ package com.nuvio.app
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import com.nuvio.app.core.auth.isLocalOnly
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
@@ -204,6 +205,15 @@ private object AssistantWiring {
         }.getOrDefault(false)
 
         override fun webBaseUrl(): String = com.nuvio.app.features.iptv.ProviderSetupConfig.webBaseUrl
+
+        // DR-56 F17: no Tuvora account on this profile still offers Ask; the panel shows the sign-in gate. While the
+        // session is still being read (Loading) it counts as signed in, so the gate never flashes at launch.
+        private fun signedIn(state: com.nuvio.app.core.auth.AuthState): Boolean =
+            state is com.nuvio.app.core.auth.AuthState.Loading || !state.isLocalOnly
+
+        override val signedInToTuvora: kotlinx.coroutines.flow.StateFlow<Boolean> =
+            com.nuvio.app.core.auth.AuthRepository.state.map { signedIn(it) }
+                .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, signedIn(com.nuvio.app.core.auth.AuthRepository.state.value))
     }
 
     /** "Connect a TV": this account's pairing relay (RPCs scoped to the signed-in Tuvora user). Transport only. */

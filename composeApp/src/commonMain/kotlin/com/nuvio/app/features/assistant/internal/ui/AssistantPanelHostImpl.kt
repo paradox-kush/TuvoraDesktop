@@ -28,6 +28,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import com.nuvio.app.features.assistant.internal.chat.PickTargets
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,6 +51,9 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.assistant.internal.chat.AssistantChatController
 import com.nuvio.app.features.assistant.internal.chat.AssistantPanelSizing
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -62,14 +67,25 @@ internal class AssistantPanelHostImpl(
     private val controller: AssistantChatController,
     /** "Connect a TV" (Settings); null = the row is not offered. */
     private val tvConnect: com.nuvio.app.features.assistant.internal.tvconnect.TvConnectController? = null,
+    /** F17: this device holds a real Tuvora session (the gate shows while false). */
+    private val signedInToTuvora: StateFlow<Boolean> = MutableStateFlow(true),
+    /** F17: "Sign in to Tuvora" was chosen; the controller has already closed the panel. Frame forwards it to the shell. */
+    private val signInRequests: SharedFlow<Unit> = MutableSharedFlow(),
 ) : AssistantPanelHost {
     override val isOpen: StateFlow<Boolean> get() = controller.isOpen
 
     override fun toggle() = controller.toggle()
 
     @Composable
-    override fun Frame(onOpenTitle: (type: String, id: String, name: String) -> Unit, content: @Composable () -> Unit) {
+    override fun Frame(
+        onOpenTitle: (type: String, id: String, name: String) -> Unit,
+        onOpenSignIn: () -> Unit,
+        content: @Composable () -> Unit,
+    ) {
         val state by controller.state.collectAsState()
+        val signedIn by signedInToTuvora.collectAsState()
+        val openSignIn by rememberUpdatedState(onOpenSignIn)
+        LaunchedEffect(Unit) { signInRequests.collect { openSignIn() } }
         // Esc: Stop while working, else close the panel (the chat is kept). Only while the panel is open.
         PlatformBackHandler(enabled = state.open) { controller.escape() }
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -91,19 +107,19 @@ internal class AssistantPanelHostImpl(
                 Box(Modifier.weight(1f).fillMaxHeight()) { content() }
                 if (!overlay && width > 0.dp) {
                     ResizeHandle(state.widthDp) { controller.setWidth(it) }
-                    CompositionLocalProvider(LocalOpenPick provides openPick) { PanelSurface(width, controller, state) }
+                    CompositionLocalProvider(LocalOpenPick provides openPick) { PanelSurface(width, controller, state, signedIn) }
                 }
             }
             if (overlay && width > 0.dp) {
                 Box(Modifier.align(Alignment.CenterEnd).zIndex(30f).shadow(24.dp)) {
-                    CompositionLocalProvider(LocalOpenPick provides openPick) { PanelSurface(width, controller, state) }
+                    CompositionLocalProvider(LocalOpenPick provides openPick) { PanelSurface(width, controller, state, signedIn) }
                 }
             }
         }
     }
 
     @Composable
-    private fun PanelSurface(width: Dp, controller: AssistantChatController, state: com.nuvio.app.features.assistant.internal.chat.AssistantPanelState) {
+    private fun PanelSurface(width: Dp, controller: AssistantChatController, state: com.nuvio.app.features.assistant.internal.chat.AssistantPanelState, signedIn: Boolean) {
         val c = MaterialTheme.nuvio.colors
         Box(
             Modifier.width(width).fillMaxHeight().clipToBounds().background(c.background)
@@ -112,7 +128,7 @@ internal class AssistantPanelHostImpl(
         ) {
             // Laid out at the panel's full width while it slides, so text never reflows mid-animation.
             Box(Modifier.width(maxOf(width, AssistantPanelSizing.MIN_WIDTH_DP.dp)).fillMaxHeight()) {
-                AssistantPanel(state, controller, tvConnect = tvConnect)
+                AssistantPanel(state, controller, tvConnect = tvConnect, signedInToTuvora = signedIn)
             }
         }
     }
