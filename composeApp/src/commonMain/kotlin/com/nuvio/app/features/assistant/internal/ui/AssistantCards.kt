@@ -36,6 +36,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import com.nuvio.app.features.assistant.internal.chat.PickTargets
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +74,9 @@ import com.nuvio.app.features.assistant.internal.history.ToolValues
 
 // ------------------------------------------------------------------ answer blocks (§3.3 registry v1)
 
+/** Opens a pick's details page; provided by the panel frame, which owns the shell's navigation callback. */
+internal val LocalOpenPick = staticCompositionLocalOf<(String) -> Unit> { {} }
+
 /** One settled, validated block. Labels and formatting are the device's (D32), never the model's. */
 @Composable
 internal fun AnswerBlockView(turnId: String, block: AnswerBlock, state: AssistantPanelState, controller: AssistantChatController) {
@@ -81,7 +88,19 @@ internal fun AnswerBlockView(turnId: String, block: AnswerBlock, state: Assistan
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 block.ids.forEach { id ->
                     val art = state.titles[id]
-                    PosterTile(art?.name ?: "", art?.posterUrl, seed = id, modifier = Modifier.width(92.dp))
+                    // Opens the title's details page; a pick with no known page stays a plain picture.
+                    val opens = PickTargets.of(id, art) != null
+                    val openPick = LocalOpenPick.current
+                    PosterTile(
+                        art?.name ?: "", art?.posterUrl, seed = id,
+                        modifier = Modifier.width(92.dp).then(
+                            if (opens) {
+                                Modifier.clip(MaterialTheme.nuvio.shapes.poster)
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable(onClickLabel = AssistantCopy.openTitle(art?.name.orEmpty())) { openPick(id) }
+                            } else Modifier,
+                        ),
+                    )
                 }
             }
         }

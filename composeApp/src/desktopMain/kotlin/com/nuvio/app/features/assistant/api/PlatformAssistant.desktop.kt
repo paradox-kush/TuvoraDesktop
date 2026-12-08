@@ -3,6 +3,9 @@ package com.nuvio.app.features.assistant.api
 import com.nuvio.app.core.contracts.AssistantPanelHost
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.features.assistant.connection.api.createDesktopChatGptConnection
+import com.nuvio.app.features.assistant.connection.api.createDesktopTvAuthorizer
+import com.nuvio.app.features.assistant.connection.internal.JvmPairingCrypto
+import com.nuvio.app.features.assistant.internal.tvconnect.TvConnectController
 import com.nuvio.app.features.assistant.internal.DesktopAssistantPrefs
 import com.nuvio.app.features.assistant.internal.DesktopChatHistoryStore
 import com.nuvio.app.features.assistant.internal.TurnContextPolicy
@@ -26,6 +29,7 @@ actual fun createPlatformAssistant(
     refreshSurface: (String) -> Unit,
     session: TuvoraSessionPort,
     deviceData: AssistantDeviceDataPort,
+    tvRelay: TvPairingRelayPort,
 ): AssistantPanelHost? {
     val dataDir: Path = DesktopStorage.rootDir
     val http = HttpClient(CIO) {
@@ -49,6 +53,8 @@ actual fun createPlatformAssistant(
         today = { java.time.LocalDate.now().toString() },
         region = { TurnContextPolicy.regionFromLocale(host.regionCode()) },
     )
+    // F17: "Sign in to Tuvora" (the gate, the failure card) closes the panel, then the shell opens Settings > Account.
+    val signInRequests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val controller = AssistantChatController(
         connection = createDesktopChatGptConnection(dataDir),
         tools = KtorAssistantTools(http, session),
@@ -60,9 +66,17 @@ actual fun createPlatformAssistant(
         newChatId = { UUID.randomUUID().toString() },
         deviceTools = deviceTools,
         prefs = DesktopAssistantPrefs(dataDir.resolve("assistant-prefs.json")),
+        onSignInToTuvora = { signInRequests.tryEmit(Unit) },
     )
     installToggleShortcut(controller::toggle)
-    return AssistantPanelHostImpl(controller)
+    val tvConnect = TvConnectController(
+        relay = tvRelay,
+        authorizer = createDesktopTvAuthorizer(dataDir),
+        crypto = JvmPairingCrypto(),
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+        nowMs = System::currentTimeMillis,
+    )
+    return AssistantPanelHostImpl(controller, tvConnect, session.signedInToTuvora, signInRequests)
 }
 
 /**

@@ -13,6 +13,9 @@ import com.nuvio.app.features.assistant.internal.chat.ConnectFailure
  */
 internal object AssistantCopy {
     const val PANEL_TITLE = "Ask"
+
+    /** Screen-reader label for a pick in an answer: tapping it opens the title. */
+    fun openTitle(name: String) = if (name.isBlank()) "Open title" else "Open $name"
     const val ENTRY_LABEL = "Ask"
     const val COMPOSER_PLACEHOLDER = "Ask Tuvora…"
     const val PLAN_LINE = "Using ChatGPT plan"
@@ -59,9 +62,13 @@ internal object AssistantCopy {
     const val EXPIRED_TITLE = "ChatGPT signed you out"
     const val EXPIRED_BODY = "The connection on this computer expired or was removed in ChatGPT. Reconnect and you can carry on; your chats are still here."
 
-    fun connectFailure(reason: ConnectFailure): Pair<String, String> = when (reason) {
+    /**
+     * [waitMinutes] is this surface's connect deadline (DR-53: phone 3, desktop and TV pairing 5,
+     * `AssistantDeadlines.connectWaitMs`), so the timed-out line states the wait this device really used.
+     */
+    fun connectFailure(reason: ConnectFailure, waitMinutes: Long): Pair<String, String> = when (reason) {
         ConnectFailure.CANCELLED -> "Sign-in cancelled" to "You closed the ChatGPT sign-in. Nothing was connected."
-        ConnectFailure.TIMED_OUT -> "Sign-in timed out" to "We stopped waiting after 5 minutes. Nothing was connected."
+        ConnectFailure.TIMED_OUT -> "Sign-in timed out" to "We stopped waiting after $waitMinutes minutes. Nothing was connected."
         ConnectFailure.NOT_ELIGIBLE -> failureTitle(FailureCopy.E1_NOT_ELIGIBLE) to failureBody(FailureCopy.E1_NOT_ELIGIBLE, null)
         ConnectFailure.PORT_IN_USE -> "A sign-in port is in use" to "The sign-in needs a local port that another app is using right now. Close other sign-ins, then press Retry. Nothing was connected."
         ConnectFailure.BROWSER_UNAVAILABLE -> "Couldn't open your browser" to "The sign-in happens in your own browser, and none opened. Nothing was connected."
@@ -117,6 +124,13 @@ internal object AssistantCopy {
     const val DONE = "Done. It's on all your devices."
     const val DONE_SYNC = "Give the others a moment to sync."
     const val UNDO = "Undo"
+    /** DR-50: after the 10-minute Undo window the button is replaced by this line; it never vanishes. */
+    const val UNDO_LAPSED = "Undo is no longer available"
+    /** K3 anatomy: the preview card's secondary button, and the Applied line's second button (D44). */
+    const val LOOK_CLOSER = "Look closer"
+    const val SEE_IT = "See it"
+    /** K3 per platform: the TV composer's hand-off to the phone (D43). */
+    const val USE_YOUR_PHONE = "Use your phone"
     const val NOW = "Now"
 
     /** "Season 2 · Episode 4 of 10", "Episode 4", or "40% watched" (all from watch_progress, never the model). */
@@ -137,6 +151,26 @@ internal object AssistantCopy {
     const val STALE_BODY = "This was edited after the first preview was made — maybe on another device. Here's the fresh version. Nothing has been saved yet."
     const val COVERS_ON_APPLY = "Cover appears once saved"
 
+    // F17 (ASK_SHEET_POLISH_DESIGN.md 4.4, owner decision A): Ask is offered without a Tuvora account and says so at the door.
+    const val NEEDS_ACCOUNT_TITLE = "Ask needs a Tuvora account"
+    const val NEEDS_ACCOUNT_BODY =
+        "Ask works on what's saved to your Tuvora account: your collections, Home rows and playlists. This device isn't signed in to one."
+    const val NEEDS_ACCOUNT_MIDCHAT_BODY =
+        "You're signed out of Tuvora on this device, so Ask can't reach your collections, Home rows or playlists. " +
+            "Nothing was changed; your request is still here."
+    const val NEEDS_ACCOUNT_NOTE = "Signing in takes you to Settings \u203A Account. Your chats stay on this device."
+    const val GATE_CHATGPT_CONNECTED = "ChatGPT: connected. It stays connected."
+    const val SIGN_IN_TO_TUVORA = "Sign in to Tuvora"
+
+    // Connect a TV (PAIRING_CONTRACT §1, §4, §5; wording as the contract gives it)
+    const val CONNECT_A_TV = "Connect a TV"
+    const val PAIRING_CHECK_CODE = "Check it matches your TV"
+    const val PAIRING_SENT = "Sent to your TV. You can put the phone down."
+    const val PAIRING_KEY_MISMATCH = "This code doesn't match your TV. Nothing was sent."
+    const val PAIRING_EXPIRED = "That code ran out. Nothing was connected."
+    const val PAIRING_NEW_CODE = "New code"
+    fun pairingConfirmTitle(tvName: String) = "Connect ChatGPT to $tvName?"
+
     fun failureTitle(copy: FailureCopy): String = when (copy) {
         FailureCopy.E1_NOT_ELIGIBLE -> "This needs a paid ChatGPT plan"
         FailureCopy.E2_USAGE_LIMIT -> "ChatGPT says you've hit your limit"
@@ -154,6 +188,7 @@ internal object AssistantCopy {
         FailureCopy.T7_NOT_IN_REGION -> "That service isn't listed there"
         FailureCopy.T8_TITLE_DATABASE -> "Couldn't reach the title database"
         FailureCopy.G1_SCRAMBLED -> "Couldn't show that answer"
+        FailureCopy.T9_NEEDS_TUVORA_ACCOUNT -> NEEDS_ACCOUNT_TITLE
         FailureCopy.U1_UNDO_CHANGED -> "Couldn't put it back"
     }
 
@@ -173,6 +208,7 @@ internal object AssistantCopy {
         FailureCopy.T6_TOO_MUCH -> "That's more than one change can hold. Try a smaller change."
         FailureCopy.T7_NOT_IN_REGION -> "So a tab for it would be empty there."
         FailureCopy.T8_TITLE_DATABASE -> "It didn't answer, so there were no real titles to show, and we don't show made-up ones. Nothing was changed."
+        FailureCopy.T9_NEEDS_TUVORA_ACCOUNT -> NEEDS_ACCOUNT_MIDCHAT_BODY
         FailureCopy.G1_SCRAMBLED -> "ChatGPT replied, but not in a shape Tuvora can draw, and we don't show half an answer as if it were whole. Nothing was changed."
         FailureCopy.U1_UNDO_CHANGED -> "It changed after you applied it, or the time for Undo ran out. Nothing was changed."
     }
@@ -186,6 +222,7 @@ internal object AssistantCopy {
         FailureAction.CONTINUE_WITH_CHATGPT -> CONTINUE_WITH_CHATGPT
         FailureAction.OPEN_PLAYLIST_SETTINGS -> "Edit request"
         FailureAction.PICK_ANOTHER_COUNTRY -> "Pick another country"
+        FailureAction.SIGN_IN_TO_TUVORA -> SIGN_IN_TO_TUVORA
         FailureAction.OK -> "OK"
     }
 }

@@ -16,4 +16,5 @@ expect fun createPlatformAssistant(
     refreshSurface: (String) -> Unit,
     session: TuvoraSessionPort,
     deviceData: AssistantDeviceDataPort,
+    tvRelay: TvPairingRelayPort,
 ): AssistantPanelHost?
