@@ -1920,4 +1920,27 @@
     <string name="settings_mdblist_library_lists_description">Escolhe que listas do MDBList aparecem na Biblioteca e em Gerir Listas. A Watchlist aparece sempre.</string>
     <string name="settings_mdblist_library_lists_summary">%1$d de %2$d visíveis</string>
     <string name="settings_mdblist_library_lists_empty">Ainda não foram encontradas listas na tua conta MDBList. Sincroniza para as carregar.</string>
+    <string name="notifications_alert_title_batch">%1$d novos episódios emitidos</string>
+    <string name="notifications_alert_body_same_show">%1$d novos episódios emitidos hoje</string>
+    <string name="notifications_alert_body_list">Emitido hoje: %1$s</string>
+    <string name="notifications_alert_body_list_more">Emitido hoje: %1$s e mais %2$d</string>
+    <string name="notifications_alert_less_often">Saltaste os últimos, por isso vamos enviar menos. Justo. Altera em Definições</string>
+    <string name="notifications_away_title_one">Enquanto estavas fora: uma série que vês emitiu um novo episódio</string>
+    <string name="notifications_away_title_many">Enquanto estavas fora: %1$d das tuas séries emitiram novos episódios</string>
+    <string name="notifications_away_body_names">%1$s. É o único aviso que recebes. Desativa em Definições › Notificações.</string>
+    <string name="notifications_away_body_count">Abre o Tuvora para os ver. É o único aviso que recebes. Desativa em Definições › Notificações.</string>
+    <string name="notifications_private_show_name">Uma série que segues</string>
+    <string name="settings_notifications_pause_all_title">Pausar tudo</string>
+    <string name="settings_notifications_pause_all_description">Sem alertas, sem lembretes, sem exceções. As tuas escolhas abaixo ficam guardadas para quando voltares.</string>
+    <string name="settings_notifications_private_names_title">Manter privados os nomes das séries</string>
+    <string name="settings_notifications_private_names_description">As notificações dizem «uma série que segues» em vez do nome. Para quando o teu ecrã de bloqueio tem plateia.</string>
+    <string name="settings_continue_watching_order_resume_first">Retomar onde fiquei</string>
+    <string name="settings_continue_watching_order_resume_first_desc">Primeiro o que está a meio, depois os próximos episódios. Nós adivinhamos; tu decides.</string>
+    <string name="settings_continue_watching_order_recent">Mais recentes primeiro</string>
+    <string name="settings_continue_watching_order_recent_desc">Ordena tudo pela última vez que viste</string>
+    <string name="alert_prompt_title">Avisar quando o próximo episódio for para o ar?</string>
+    <string name="settings_alerts_prompt_description">Quando estiveres quase em dia com uma série, oferecer um aviso quando o próximo episódio for para o ar.</string>
+    <string name="calendar_reminder_card_title">Novos episódios emitidos</string>
+    <string name="calendar_reminder_note_one">Novo episódio de %1$s emitido</string>
+    <string name="calendar_reminder_note_many">%1$d novos episódios emitidos</string>
 </resources>
