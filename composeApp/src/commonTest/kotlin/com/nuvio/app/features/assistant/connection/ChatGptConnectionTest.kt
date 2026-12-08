@@ -177,6 +177,7 @@ class ChatGptConnectionTest {
         val c = DefaultChatGptConnection(
             ConnectionPlatform(HttpClient(engine(auth)), MemoryCredentialStore(), MemoryInstallStore(), FakeCrypto(), FakeJws, rig,
                 { Result.failure(IllegalStateException("in use")) }) { now },
+            signInWait = 1.minutes,
         )
         assertEquals(SignInOutcome.Failed(ConnectionError.SignIn.PortInUse), c.signIn())
         assertFalse(rig.opened)

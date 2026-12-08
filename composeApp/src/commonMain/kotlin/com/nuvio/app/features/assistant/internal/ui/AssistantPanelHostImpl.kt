@@ -27,6 +27,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import com.nuvio.app.features.assistant.internal.chat.PickTargets
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -47,6 +51,9 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.assistant.internal.chat.AssistantChatController
 import com.nuvio.app.features.assistant.internal.chat.AssistantPanelSizing
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -56,18 +63,40 @@ import kotlinx.coroutines.flow.StateFlow
  * The app's content always sits in the same composition slot (the first child of one Row), so opening, resizing or
  * closing the panel never recreates the screen behind it — Home keeps its scroll and the player keeps playing.
  */
-internal class AssistantPanelHostImpl(private val controller: AssistantChatController) : AssistantPanelHost {
+internal class AssistantPanelHostImpl(
+    private val controller: AssistantChatController,
+    /** "Connect a TV" (Settings); null = the row is not offered. */
+    private val tvConnect: com.nuvio.app.features.assistant.internal.tvconnect.TvConnectController? = null,
+    /** F17: this device holds a real Tuvora session (the gate shows while false). */
+    private val signedInToTuvora: StateFlow<Boolean> = MutableStateFlow(true),
+    /** F17: "Sign in to Tuvora" was chosen; the controller has already closed the panel. Frame forwards it to the shell. */
+    private val signInRequests: SharedFlow<Unit> = MutableSharedFlow(),
+) : AssistantPanelHost {
     override val isOpen: StateFlow<Boolean> get() = controller.isOpen
 
     override fun toggle() = controller.toggle()
 
     @Composable
-    override fun Frame(content: @Composable () -> Unit) {
+    override fun Frame(
+        onOpenTitle: (type: String, id: String, name: String) -> Unit,
+        onOpenSignIn: () -> Unit,
+        content: @Composable () -> Unit,
+    ) {
         val state by controller.state.collectAsState()
+        val signedIn by signedInToTuvora.collectAsState()
+        val openSignIn by rememberUpdatedState(onOpenSignIn)
+        LaunchedEffect(Unit) { signInRequests.collect { openSignIn() } }
         // Esc: Stop while working, else close the panel (the chat is kept). Only while the panel is open.
         PlatformBackHandler(enabled = state.open) { controller.escape() }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val overlay = maxWidth < AssistantPanelSizing.OVERLAY_BELOW_WINDOW_DP.dp || state.fullWidth
+            // A poster opens its details page behind the panel; a panel that covers the app steps aside first.
+            val openPick: (String) -> Unit = { id ->
+                PickTargets.of(id, controller.state.value.titles[id])?.let { t ->
+                    if (overlay) controller.close()
+                    onOpenTitle(t.type, t.id, t.name)
+                }
+            }
             val target: Dp = when {
                 !state.open -> 0.dp
                 state.fullWidth -> maxWidth
@@ -78,17 +107,19 @@ internal class AssistantPanelHostImpl(private val controller: AssistantChatContr
                 Box(Modifier.weight(1f).fillMaxHeight()) { content() }
                 if (!overlay && width > 0.dp) {
                     ResizeHandle(state.widthDp) { controller.setWidth(it) }
-                    PanelSurface(width, controller, state)
+                    CompositionLocalProvider(LocalOpenPick provides openPick) { PanelSurface(width, controller, state, signedIn) }
                 }
             }
             if (overlay && width > 0.dp) {
-                Box(Modifier.align(Alignment.CenterEnd).zIndex(30f).shadow(24.dp)) { PanelSurface(width, controller, state) }
+                Box(Modifier.align(Alignment.CenterEnd).zIndex(30f).shadow(24.dp)) {
+                    CompositionLocalProvider(LocalOpenPick provides openPick) { PanelSurface(width, controller, state, signedIn) }
+                }
             }
         }
     }
 
     @Composable
-    private fun PanelSurface(width: Dp, controller: AssistantChatController, state: com.nuvio.app.features.assistant.internal.chat.AssistantPanelState) {
+    private fun PanelSurface(width: Dp, controller: AssistantChatController, state: com.nuvio.app.features.assistant.internal.chat.AssistantPanelState, signedIn: Boolean) {
         val c = MaterialTheme.nuvio.colors
         Box(
             Modifier.width(width).fillMaxHeight().clipToBounds().background(c.background)
@@ -97,7 +128,7 @@ internal class AssistantPanelHostImpl(private val controller: AssistantChatContr
         ) {
             // Laid out at the panel's full width while it slides, so text never reflows mid-animation.
             Box(Modifier.width(maxOf(width, AssistantPanelSizing.MIN_WIDTH_DP.dp)).fillMaxHeight()) {
-                AssistantPanel(state, controller)
+                AssistantPanel(state, controller, tvConnect = tvConnect, signedInToTuvora = signedIn)
             }
         }
     }

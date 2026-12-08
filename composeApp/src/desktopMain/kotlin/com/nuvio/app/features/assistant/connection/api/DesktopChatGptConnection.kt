@@ -12,6 +12,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
 import java.nio.file.Path
+import kotlin.time.toDuration
 
 /**
  * Builds the Desktop ChatGPT connection. Called once from the composition root (C2 wires it); [dataDir] is the
@@ -38,5 +39,44 @@ fun createDesktopChatGptConnection(dataDir: Path): ChatGptConnection {
             loopback = DesktopLoopbackListener(),
             nowEpochSeconds = { System.currentTimeMillis() / 1000 },
         ),
+        // DR-53: the port made this parameter required; Desktop keeps its 5-minute wait, exactly as before.
+        signInWait = com.nuvio.app.features.assistant.internal.AssistantDeadlines
+            .connectWaitMs(com.nuvio.app.features.assistant.internal.AssistantDeadlines.ConnectSurface.DESKTOP)
+            .toDuration(kotlin.time.DurationUnit.MILLISECONDS),
+    )
+}
+
+/**
+ * Builds Desktop's TV authorizer ("Connect a TV"): a second, throw-away ChatGPT authorization that shares NOTHING
+ * with the connection above except the browser/loopback mechanisms and the non-secret issued client id (read, never
+ * written). Its credential lives in memory for one delivery; Desktop's own sealed session is never opened.
+ * Waits [AssistantDeadlines] DESKTOP (5 min) for the browser, like the normal sign-in.
+ */
+fun createDesktopTvAuthorizer(dataDir: Path): com.nuvio.app.features.assistant.api.TvAuthorizer {
+    val http = HttpClient(CIO) {
+        engine { requestTimeout = 0 }
+        install(HttpTimeout) { connectTimeoutMillis = 30_000 }
+        expectSuccess = false
+        followRedirects = false
+    }
+    val installFile = DesktopSiwcInstallStore(dataDir.resolve("assistant-install.json"))
+    return com.nuvio.app.features.assistant.connection.internal.EphemeralTvAuthorizer(
+        platformWith = { credentials, install ->
+            ConnectionPlatform(
+                http = http,
+                credentials = credentials,
+                install = install,
+                crypto = JvmAuthCrypto,
+                jws = JvmJwsVerifier,
+                browser = DesktopBrowserLauncher(),
+                loopback = DesktopLoopbackListener(),
+                nowEpochSeconds = { System.currentTimeMillis() / 1000 },
+            )
+        },
+        crypto = JvmAuthCrypto,
+        issuedClientId = { installFile.read()?.issuedClientId },
+        signInWait = (com.nuvio.app.features.assistant.internal.AssistantDeadlines.connectWaitMs(
+            com.nuvio.app.features.assistant.internal.AssistantDeadlines.ConnectSurface.DESKTOP,
+        ) / 1000).toDuration(kotlin.time.DurationUnit.SECONDS),
     )
 }

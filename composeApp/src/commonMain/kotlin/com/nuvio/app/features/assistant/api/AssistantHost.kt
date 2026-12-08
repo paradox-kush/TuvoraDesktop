@@ -38,4 +38,11 @@ interface TuvoraSessionPort {
 
     /** `https://tuvora.co` in release builds (a debug build may point at a local nuvio-web). */
     fun webBaseUrl(): String
+
+    /**
+     * This device holds a real (non-anonymous) Tuvora session. False means no account on this profile (local-only):
+     * Ask is still offered, and the panel shows the sign-in gate (DR-56 F17). While the session is still being read it
+     * counts as signed in, so the gate never flashes at launch.
+     */
+    val signedInToTuvora: kotlinx.coroutines.flow.StateFlow<Boolean>
 }
