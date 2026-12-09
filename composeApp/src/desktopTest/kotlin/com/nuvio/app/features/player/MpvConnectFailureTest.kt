@@ -30,4 +30,18 @@ class MpvConnectFailureTest {
         log.onLog("ffmpeg", warn, "tcp: Failed to resolve hostname bad.example: Name or service not known")
         assertEquals("[ffmpeg] Failed to resolve hostname", log.logLine())
     }
+
+    @Test
+    fun aCurlConnectFailureNamesANetworkCause() {
+        // F-2 twin: a libmpv built with libcurl (Android's mpv-android-lib) logs "[curl] error: Could not connect to
+        // server" and END_FILE only "loading failed". Curl's module keeps only its cause phrase or its status.
+        for (text in listOf("error: Could not connect to server", "error: Couldn't connect to server", "error: Could not resolve hostname")) {
+            val log = MpvErrorLog()
+            log.onLog("curl", error, text)
+            assertTrue(mpvLiveEndFileNamesNetworkCause(true, false, "error", log.logLine()), "$text -> ${log.logLine()}")
+        }
+        val log = MpvErrorLog()
+        log.onLog("curl", error, "Server sent back no data at offset 0")
+        assertEquals(null, log.logLine(), "a curl line naming no cause is dropped")
+    }
 }
