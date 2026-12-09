@@ -43,6 +43,7 @@ import com.nuvio.app.core.ui.NativeProfileSwitcherController
 import com.nuvio.app.core.ui.NativeTabBridge
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.core.auth.GuestSignInPolicy
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
@@ -206,7 +207,7 @@ internal fun AppGate(
     // else ever routes back to the auth screen).
     val signInRequests by AuthRepository.signInRequests.collectAsStateWithLifecycle()
     LaunchedEffect(signInRequests) {
-        if (signInRequests > 0 && authState !is AuthState.Authenticated) {
+        if (signInRequests > 0 && GuestSignInPolicy.requestOpensSignIn(authState)) {
             gateScreen = AppGateScreen.Auth.name
         }
     }
@@ -546,11 +547,19 @@ internal fun AppGate(
                     )
                 }
                 AppGateScreen.Auth.name -> {
+                    // F-4: a guest who came here to sign in goes back to the SAME guest (no new guest id).
+                    val resumeGuest: (() -> Unit)? = if (GuestSignInPolicy.canResumeGuest(authState)) {
+                        { enterProfileGate(ProfileRepository.state.value.profiles, syncOnEnter = false) }
+                    } else {
+                        null
+                    }
+                    PlatformBackHandler(enabled = resumeGuest != null) { resumeGuest?.invoke() }
                     AuthScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(MaterialTheme.nuvio.colors.background)
                             .padding(LocalVerticalBarPadding.current),
+                        onContinueAsGuest = resumeGuest,
                     )
                 }
                 AppGateScreen.ProfileEdit.name -> {
