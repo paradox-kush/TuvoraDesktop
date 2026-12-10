@@ -20,8 +20,18 @@ internal object CalendarForkPolicy {
     fun syncsWithCloud(hasAccount: Boolean, backendHasRpcs: Boolean = BACKEND_HAS_CALENDAR_RPCS): Boolean =
         hasAccount && backendHasRpcs
 
-    fun mayFetchSchedule(contentId: String?): Boolean =
-        !contentId.isNullOrBlank() &&
-            !ServerItemRef.isServerId(contentId) &&
-            !OwnSourcePolicy.isOwnContentId(contentId)
+    // An IPTV id (`xtream:{account}:…`) holds the server, username or M3U URL. Refused by prefix as well, so the
+    // guard does not depend on the IPTV feature having registered its predicate (matches Mobile's CalendarIdPolicy).
+    private const val IPTV_PREFIX = "xtream:"
+
+    fun mayFetchSchedule(
+        contentId: String?,
+        isOwnContentId: (String) -> Boolean = OwnSourcePolicy::isOwnContentId,
+        isServerId: (String) -> Boolean = ServerItemRef::isServerId,
+    ): Boolean {
+        val id = contentId?.trim().orEmpty()
+        if (id.isEmpty()) return false
+        if (id.startsWith(IPTV_PREFIX, ignoreCase = true)) return false
+        return !isServerId(id) && !isOwnContentId(id)
+    }
 }

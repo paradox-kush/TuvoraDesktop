@@ -35,6 +35,16 @@ class CalendarForkPolicyTest {
     }
 
     @Test
+    fun iptvIdsAreRefusedEvenWithoutTheOwnSourceRegistry() {
+        val none: (String) -> Boolean = { false }
+        assertFalse(CalendarForkPolicy.mayFetchSchedule("xtream:http://panel.example:8080|user:series:42", none, none))
+        assertFalse(CalendarForkPolicy.mayFetchSchedule("XTREAM:acct:series:1", none, none))
+        assertFalse(CalendarForkPolicy.mayFetchSchedule("  xtream:acct:series:1", none, none))
+        assertTrue(CalendarForkPolicy.mayFetchSchedule("tmdb:1399", none, none))
+        assertFalse(CalendarForkPolicy.mayFetchSchedule("   ", none, none))
+    }
+
+    @Test
     fun calendarTargetsLeaveOutOwnSourceAndServerSeries() {
         val targets = calendarTargets(
             library = listOf(series("tt1"), series("xtream:abc:series:12"), series("srv1:plex:9")),
