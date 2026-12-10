@@ -306,7 +306,7 @@ object CalendarRepository {
             if (scoped.none { isCalendarDue(byId[it.contentId], snapshot.retries[it.contentId]?.retryAt, nowMs) }) return
         }
         _isRefreshing.value = true
-        // Fork: no calendar RPCs on the Tuvora backend (CalendarForkPolicy).
+        // Fork: cloud sync is gated on CalendarForkPolicy (backend RPCs since 20261210130000).
         if (CalendarForkPolicy.syncsWithCloud(current.account)) snapshot = pullRemote(current, snapshot)
 
         val tracked = withTimeoutOrNull(SOURCE_WAIT_MS) { targets.first() } ?: return
@@ -348,7 +348,7 @@ object CalendarRepository {
     }
 
     private suspend fun pushPending(current: SyncScope, snapshot: CalendarSnapshot): CalendarSnapshot {
-        val rows = snapshot.series.filter { it.contentId in snapshot.pending }
+        val rows = snapshot.pushRows()
         return try {
             CalendarSync.push(current.profileId, rows)
             snapshot.copy(pending = emptySet()).also { save(current.profileId, it) }
