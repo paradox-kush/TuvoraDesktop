@@ -11,6 +11,7 @@ import com.nuvio.app.features.assistant.connection.api.ChatGptModel
 import com.nuvio.app.features.assistant.connection.api.ConnectionError
 import com.nuvio.app.features.assistant.connection.api.ConnectionResult
 import com.nuvio.app.features.assistant.connection.api.ConnectionStatus
+import com.nuvio.app.features.assistant.connection.api.ConnectMethod
 import com.nuvio.app.features.assistant.connection.api.HandoverOutcome
 import com.nuvio.app.features.assistant.connection.api.HandoverTransport
 import com.nuvio.app.features.assistant.connection.api.JwsSignatureVerifier
@@ -53,6 +54,12 @@ internal class DefaultChatGptConnection(
     private val signInWait: Duration,
     stallMillis: Long = ResponsesClient.DEFAULT_STALL_MILLIS,
     private val revokeBackoffMillis: List<Long> = listOf(1_000, 3_000),
+    /**
+     * Called once each time a connection is stored (`assistant_connected`, `AssistantConnectedTelemetry`): after a
+     * sign-in's tokens are kept, or after a record a phone signed in for this TV is taken. Never for a failed attempt.
+     * The platform's own connection passes its reporter; a signer-only run (Connect a TV) passes nothing.
+     */
+    private val onConnected: (ConnectMethod) -> Unit = {},
 ) : ChatGptConnection {
     private val endpoint = SiwcTokenEndpoint(platform.http)
     private val tokens = SessionTokens(platform.credentials, endpoint, platform.nowEpochSeconds)
@@ -114,6 +121,7 @@ internal class DefaultChatGptConnection(
         )
         return try {
             tokens.install(credential)
+            reportConnected(ConnectMethod.SignIn)
             SignInOutcome.SignedIn(facts.email, accepted.newRegistration)
         } catch (e: CancellationException) {
             throw e
@@ -167,12 +175,18 @@ internal class DefaultChatGptConnection(
         return try {
             tokens.install(credential)
             if (install.issuedClientId == null) platform.install.write(install.copy(issuedClientId = record.clientId))
+            reportConnected(ConnectMethod.TvPairing)
             ConnectionResult.Ok(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (_: SecureStorageUnavailableException) {
             ConnectionResult.Err(ConnectionError.SecureStorageUnavailable)
         }
+    }
+
+    /** Telemetry never breaks a connection that was just stored. */
+    private fun reportConnected(method: ConnectMethod) {
+        runCatching { onConnected(method) }
     }
 
     private suspend fun installRecord(): SiwcInstallRecord =
