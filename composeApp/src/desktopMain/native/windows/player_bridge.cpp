@@ -138,6 +138,18 @@ typedef enum mpv_end_file_reason {
     MPV_END_FILE_REASON_ERROR = 4,
 } mpv_end_file_reason;
 
+// Values from mpv/client.h (`enum mpv_log_level`); a lower value is more severe.
+typedef enum mpv_log_level {
+    MPV_LOG_LEVEL_NONE = 0,
+    MPV_LOG_LEVEL_FATAL = 10,
+    MPV_LOG_LEVEL_ERROR = 20,
+    MPV_LOG_LEVEL_WARN = 30,
+    MPV_LOG_LEVEL_INFO = 40,
+    MPV_LOG_LEVEL_V = 50,
+    MPV_LOG_LEVEL_DEBUG = 60,
+    MPV_LOG_LEVEL_TRACE = 70,
+} mpv_log_level;
+
 // Mirrors mpv/client.h (libmpv is loaded dynamically, so its header is not included). Only the
 // leading fields are read; `reason` is the mpv_end_file_reason enum, int-sized.
 typedef struct mpv_event_end_file {
