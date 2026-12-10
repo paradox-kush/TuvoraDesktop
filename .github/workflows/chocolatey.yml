@@ -1,0 +1,86 @@
+name: Publish to Chocolatey
+
+# Packs packaging/chocolatey (nuspec + tools/chocolateyinstall.ps1 templates) against a published
+# GitHub release's Windows MSI and pushes it to the Chocolatey community repository.
+# Called by release.yml after each stable release; run it by hand (Actions -> Run workflow, from
+# main) to re-publish a version whose automatic publish failed. Each version still goes through
+# Chocolatey's own moderation before it is public. Skipped (with a warning) without CHOCO_API_KEY.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag to push to Chocolatey (e.g. v1.22.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Pack and push
+    runs-on: windows-2022
+    steps:
+      - name: Check out packaging templates
+        uses: actions/checkout@v6
+        with:
+          lfs: false
+          sparse-checkout: packaging/chocolatey
+
+      - name: Pack and push
+        shell: pwsh
+        env:
+          CHOCO_API_KEY: ${{ secrets.CHOCO_API_KEY }}
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if (-not $env:CHOCO_API_KEY) {
+            Write-Output "::warning::CHOCO_API_KEY is not set - skipping the Chocolatey publish"
+            exit 0
+          }
+          if (-not $env:VERSION) { $env:VERSION = $env:TAG -replace '^v', '' }
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Chocolatey takes stable versions only, got '$env:VERSION' from tag '$env:TAG'"
+          }
+
+          $pkg = Join-Path $env:RUNNER_TEMP "choco"
+          Copy-Item -Recurse packaging/chocolatey $pkg
+          $templates = @("$pkg/tuvora.nuspec", "$pkg/tools/chocolateyinstall.ps1")
+          foreach ($f in $templates) {
+            if (-not (Test-Path $f)) { throw "Missing Chocolatey template $f (is it committed? check .gitignore)" }
+          }
+
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/Tuvora-Windows-x64-$env:VERSION.msi"
+          $msi = Join-Path $env:RUNNER_TEMP "tuvora.msi"
+          Invoke-WebRequest -Uri $url -OutFile $msi -MaximumRetryCount 5 -RetryIntervalSec 10
+          $sha = (Get-FileHash -Path $msi -Algorithm SHA256).Hash
+
+          foreach ($f in $templates) {
+            (Get-Content -Raw $f).Replace('__VERSION__', $env:VERSION).Replace('__URL64__', $url).Replace('__SHA256__', $sha) |
+              Set-Content -NoNewline -Encoding utf8 $f
+          }
+          if (Select-String -Path $templates -Pattern '__[A-Z0-9]+__') {
+            throw "An unreplaced placeholder is left in the Chocolatey package"
+          }
+
+          choco pack "$pkg/tuvora.nuspec" --outputdirectory $pkg
+          if ($LASTEXITCODE -ne 0) { throw "choco pack failed" }
+
+          $out = choco push "$pkg/tuvora.$env:VERSION.nupkg" --source https://push.chocolatey.org/ --api-key $env:CHOCO_API_KEY 2>&1 | Out-String
+          Write-Output $out
+          if ($LASTEXITCODE -ne 0) {
+            if ($out -match '409|already exists') {
+              Write-Output "::notice::tuvora $env:VERSION is already on Chocolatey - nothing to do"
+              exit 0
+            }
+            throw "choco push failed"
+          }

@@ -29,6 +29,8 @@ scripts/build-distribution.sh
 asset
 scripts/scrape_android_compose_animation_docs.py
 tools
+# The Chocolatey install script lives in a tools/ folder by Chocolatey convention.
+!packaging/chocolatey/tools/
 AGENTS.md
 
 PERFORMANCE_FINDINGS.md

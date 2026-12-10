@@ -447,59 +447,16 @@ jobs:
             echo "TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set - skipping Telegram announce"
           fi
 
-  # Publishes the new MSI to the Chocolatey community repository (`choco install tuvora`).
-  # Runs only after the GitHub release exists, so the package points at the published asset
-  # and its checksum is taken from that exact file. Nothing depends on this job: a Chocolatey
-  # outage or rejection never blocks or fails the release itself. Skipped (with a warning)
-  # until the CHOCO_API_KEY repository secret is set. Each version still goes through
-  # Chocolatey's own moderation before it is public.
+  # Publishes the new MSI to Chocolatey (`choco install tuvora`) once the GitHub release exists.
+  # The steps live in chocolatey.yml so a version can be re-published by hand from main without
+  # rebuilding the release. Nothing depends on this job: a Chocolatey outage or rejection never
+  # blocks the release. Prereleases are skipped.
   chocolatey:
     name: Publish to Chocolatey
     needs: [version, release]
     if: ${{ !contains(needs.version.outputs.version, '-') }}
-    runs-on: windows-2022
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v6
-        with:
-          lfs: false
-          sparse-checkout: packaging/chocolatey
-
-      - name: Pack and push
-        shell: pwsh
-        env:
-          CHOCO_API_KEY: ${{ secrets.CHOCO_API_KEY }}
-          VERSION: ${{ needs.version.outputs.version }}
-          TAG: ${{ needs.version.outputs.tag }}
-        run: |
-          if (-not $env:CHOCO_API_KEY) {
-            Write-Output "::warning::CHOCO_API_KEY is not set - skipping the Chocolatey publish"
-            exit 0
-          }
-          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/Tuvora-Windows-x64-$env:VERSION.msi"
-          $msi = Join-Path $env:RUNNER_TEMP "tuvora.msi"
-          Invoke-WebRequest -Uri $url -OutFile $msi -MaximumRetryCount 5 -RetryIntervalSec 10
-          $sha = (Get-FileHash -Path $msi -Algorithm SHA256).Hash
-
-          $pkg = Join-Path $env:RUNNER_TEMP "choco"
-          Copy-Item -Recurse packaging/chocolatey $pkg
-          foreach ($f in @("$pkg/tuvora.nuspec", "$pkg/tools/chocolateyinstall.ps1")) {
-            (Get-Content -Raw $f).Replace('__VERSION__', $env:VERSION).Replace('__URL64__', $url).Replace('__SHA256__', $sha) |
-              Set-Content -NoNewline -Encoding utf8 $f
-          }
-          if (Select-String -Path "$pkg/tuvora.nuspec", "$pkg/tools/chocolateyinstall.ps1" -Pattern '__[A-Z0-9]+__') {
-            throw "An unreplaced placeholder is left in the Chocolatey package"
-          }
-
-          choco pack "$pkg/tuvora.nuspec" --outputdirectory $pkg
-          if ($LASTEXITCODE -ne 0) { throw "choco pack failed" }
-
-          $out = choco push "$pkg/tuvora.$env:VERSION.nupkg" --source https://push.chocolatey.org/ --api-key $env:CHOCO_API_KEY 2>&1 | Out-String
-          Write-Output $out
-          if ($LASTEXITCODE -ne 0) {
-            if ($out -match '409|already exists') {
-              Write-Output "::notice::tuvora $env:VERSION is already on Chocolatey - nothing to do"
-              exit 0
-            }
-            throw "choco push failed"
-          }
+    uses: ./.github/workflows/chocolatey.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      tag: ${{ needs.version.outputs.tag }}
+    secrets: inherit
