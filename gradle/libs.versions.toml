@@ -44,9 +44,9 @@ jna = "5.19.1"
 dbusJava = "5.2.2"
 reorderable = "3.0.0"
 desugarJdkLibs = "2.1.5"
-sentry = "8.47.0"
-sentryDesktop = "8.52.0"
-sentryGradle = "6.18.0"
+sentry = "8.67.0"
+sentryDesktop = "8.67.0"
+sentryGradle = "6.28.0"
 
 [libraries]
 konsist = { module = "com.lemonappdev:konsist", version.ref = "konsist" }

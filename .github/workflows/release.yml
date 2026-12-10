@@ -21,6 +21,14 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+# Sentry (crash reports), for every platform job. All optional: with no DSN the app's Sentry stays
+# inert, and the source-context upload runs only when the token, org and project are all set.
+env:
+  SENTRY_DESKTOP_DSN: ${{ secrets.SENTRY_DESKTOP_DSN }}
+  SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+  SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+  SENTRY_PROJECT: ${{ secrets.SENTRY_DESKTOP_PROJECT }}
+
 jobs:
   version:
     name: Resolve version

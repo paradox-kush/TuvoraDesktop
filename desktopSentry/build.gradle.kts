@@ -3,14 +3,19 @@ plugins {
     alias(libs.plugins.sentry.jvm.gradle)
 }
 
-val sentryAuthToken = providers.environmentVariable("SENTRY_AUTH_TOKEN")
-    .orNull
-    ?.trim()
-    ?.takeIf { it.isNotBlank() }
+fun sentryEnv(name: String): String? =
+    providers.environmentVariable(name).orNull?.trim()?.takeIf { it.isNotBlank() }
+
+// Tuvora's own Sentry org/project come from the release secrets; upstream's (nuviomedia) are never used,
+// and nothing is uploaded unless all three are set.
+val sentryAuthToken = sentryEnv("SENTRY_AUTH_TOKEN")
+val sentryOrg = sentryEnv("SENTRY_ORG")
+val sentryProject = sentryEnv("SENTRY_PROJECT")
+val sentryUploadEnabled = sentryAuthToken != null && sentryOrg != null && sentryProject != null
 
 sentry {
     includeSourceContext.set(true)
-    autoUploadSourceContext.set(sentryAuthToken != null)
+    autoUploadSourceContext.set(sentryUploadEnabled)
     additionalSourceDirsForSourceContext.set(
         setOf(
             "../composeApp/src/commonMain/kotlin",
@@ -20,8 +25,8 @@ sentry {
     )
     includeDependenciesReport.set(false)
     telemetry.set(false)
-    org.set("nuviomedia")
-    projectName.set("nuvio-desktop")
+    sentryOrg?.let(org::set)
+    sentryProject?.let(projectName::set)
     sentryAuthToken?.let(authToken::set)
     autoInstallation {
         enabled.set(false)

@@ -78,7 +78,7 @@ object SentryInitializer {
         active = true
     }
 
-    private fun configureOptions(
+    internal fun configureOptions(
         options: SentryOptions,
         dsn: String,
         metadata: DesktopSentryMetadata,
@@ -88,6 +88,8 @@ object SentryInitializer {
         options.dist = metadata.distribution
         options.environment = SentryConfig.ENVIRONMENT
         options.isSendDefaultPii = false
+        // No user data and no IP inferred from the connection.
+        options.dataCollection.userInfo = false
         options.isAttachServerName = false
         options.isEnableExternalConfiguration = false
         options.isEnableUncaughtExceptionHandler = true
