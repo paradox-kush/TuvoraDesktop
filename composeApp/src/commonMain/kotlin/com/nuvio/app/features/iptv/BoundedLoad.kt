@@ -83,6 +83,11 @@ enum class LoadSurface(val key: String, val stallMs: Long, val reportsEveryOutco
      * tool returns what it has. Not IPTV content; failures only.
      */
     ASSISTANT_DEVICE_TOOL("assistant_device_tool", 15_000L, reportsEveryOutcome = false),
+    /**
+     * Settings › Account › Signed-in devices (features/devices): one list_my_sessions call. Not IPTV content;
+     * failures only.
+     */
+    SIGNED_IN_DEVICES("signed_in_devices", 20_000L, reportsEveryOutcome = false),
 }
 
 sealed interface LoadStatus {
@@ -234,7 +239,8 @@ object BoundedLoad {
         // First-run funnel: BEFORE the per-surface report filter, so a quiet surface's success still counts. Settings and
         // Calendar loads are not IPTV content (a setup-code preview must not use up the one-time step).
         if (outcome is LoadOutcome.Loaded && surface != LoadSurface.SETTINGS && surface != LoadSurface.CALENDAR &&
-            surface != LoadSurface.ASSISTANT_TURN && surface != LoadSurface.ASSISTANT_DEVICE_TOOL
+            surface != LoadSurface.ASSISTANT_TURN && surface != LoadSurface.ASSISTANT_DEVICE_TOOL &&
+            surface != LoadSurface.SIGNED_IN_DEVICES
         ) {
             runCatching { TelemetryAccess.current().firstContentLoaded(surface.key) }
         }
