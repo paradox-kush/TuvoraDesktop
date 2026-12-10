@@ -18,7 +18,7 @@ class NativePlayerTlsVerifyTest {
         val created = CountDownLatch(verify.size)
         val controller = NativePlayerController(
             host = NativePlayerHost(),
-            nativeCreate = { _, source, _, _, _, _, _, _, _, _ ->
+            nativeCreate = { _, source, _, _, _, _, _, _, _, _, _ ->
                 events += "create:$source"
                 created.countDown()
                 41L
@@ -64,7 +64,7 @@ class NativePlayerTlsVerifyTest {
         val created = java.util.concurrent.Semaphore(0)
         val controller = NativePlayerController(
             host = NativePlayerHost(),
-            nativeCreate = { _, source, _, _, _, _, _, _, _, _ ->
+            nativeCreate = { _, source, _, _, _, _, _, _, _, _, _ ->
                 events += "create:$source"
                 created.release()
                 41L
@@ -94,5 +94,49 @@ class NativePlayerTlsVerifyTest {
         SwingUtilities.invokeAndWait {}
 
         assertEquals(listOf("tls:false", "tls:false", "tls:false"), events.filter { it.startsWith("tls:") })
+    }
+
+    /**
+     * Sync 19: upstream's "Play anyway without audio" re-created the source from its sent header lines with the
+     * default TLS. A panel source must re-open unverified and video-only, at the position it stopped.
+     */
+    @Test
+    fun playingAPanelSourceWithoutAudioKeepsItUnverifiedAndDisablesAudio() {
+        val events = Collections.synchronizedList(mutableListOf<String>())
+        val created = java.util.concurrent.Semaphore(0)
+        val controller = NativePlayerController(
+            host = NativePlayerHost(),
+            nativeCreate = { _, source, _, _, _, positionMs, _, _, _, _, _ ->
+                events += "create:$source@$positionMs"
+                created.release()
+                41L
+            },
+            nativeDispose = {},
+            nativeDisableAudio = { handle -> events += "noaudio:$handle" },
+            nativePositionMs = { 90_000L },
+            applyTlsVerify = { v -> events += "tls:$v" },
+            isHostDisplayable = { true },
+            resolveHostView = { NativePlayerHostTarget(viewPtr = 1L) },
+            controlsPageUrl = { "about:blank" },
+        )
+        controller.attach(
+            sourceUrl = "https://panel.invalid/movie.mkv",
+            sourceHeaders = emptyMap(),
+            playWhenReady = true,
+            initialPositionMs = 0L,
+            decoderPriority = 0,
+            nvidiaRtxSuperResolutionEnabled = false,
+            tlsVerify = false,
+            onError = {},
+        )
+        assertTrue(created.tryAcquire(2, TimeUnit.SECONDS))
+        controller.playWithoutAudio()
+        assertTrue(created.tryAcquire(2, TimeUnit.SECONDS))
+        controller.dispose()
+        SwingUtilities.invokeAndWait {}
+
+        assertEquals(listOf("tls:false", "tls:false"), events.filter { it.startsWith("tls:") })
+        assertTrue("create:https://panel.invalid/movie.mkv@90000" in events, events.toString())
+        assertEquals(listOf("noaudio:41"), events.filter { it.startsWith("noaudio:") })
     }
 }

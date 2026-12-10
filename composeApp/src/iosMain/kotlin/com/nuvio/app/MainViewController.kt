@@ -6,6 +6,7 @@ import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
 import com.nuvio.app.core.ui.LocalFold
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
+import com.nuvio.app.core.ui.LocalVerticalBarWidth
 import com.nuvio.app.core.ui.NativeProfileSwitcherController
 import com.nuvio.app.core.contracts.MemoryPortAccess
 import com.nuvio.app.core.contracts.MemoryTierPolicy
@@ -90,7 +91,14 @@ private fun nuvioComposeViewController(
     AutoSyncPreferencesIos.initialize()
     return ComposeUIViewController(
         configure = { onFocusBehavior = OnFocusBehavior.DoNothing },
-        content = { CompositionLocalProvider(LocalVerticalBarPadding provides verticalBar.padding, LocalFold provides hinge.fold, content = content) },
+        content = {
+            CompositionLocalProvider(
+                LocalVerticalBarPadding provides verticalBar.padding,
+                LocalVerticalBarWidth provides verticalBar.width,
+                LocalFold provides hinge.fold,
+                content = content,
+            )
+        },
     ).apply {
         view.backgroundColor = nuvioBackgroundColor
     }
@@ -107,7 +115,7 @@ private fun ensureIosRuntimeBootstrapped() {
         // Idempotent: Swift already called it in init(); this covers a host that did not (the crash hook installs first).
         com.nuvio.app.core.telemetry.internal.IosTelemetry.start()
         installUnhandledExceptionReporter()
-        registerFeatureContributions()
+        registerIosFeatureContributions()
     }
     // Static half of the iOS memory probe (ProcessInfo.physicalMemory); the dynamic pressure
     // half is DispatchSource in iOSApp.swift feeding AppMemory.onPressure/onRelax.

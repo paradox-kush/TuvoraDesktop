@@ -214,6 +214,7 @@ static jstring javaStringFromNSString(JNIEnv *env, NSString *value) {
               needsBoundedChild:(BOOL)needsBoundedChild
                        sourceUrl:(NSString *)sourceUrl
                     headerLines:(NSArray<NSString *> *)headerLines
+                     lavfOptions:(NSString *)lavfOptions
                    playWhenReady:(BOOL)playWhenReady
                 initialPositionMs:(long long)initialPositionMs
                       controlsUrl:(NSString *)controlsUrl
@@ -1208,6 +1209,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     NSPoint _windowTrackingStartMouse;
     NSRect _windowTrackingStartFrame;
     BOOL _remoteCommandsActive;
+    BOOL _audioErrorSeen;
     NSString *_lastNowPlayingTitle;
     BOOL _lastNowPlayingPaused;
     double _lastNowPlayingDuration;
@@ -1284,6 +1286,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
               needsBoundedChild:(BOOL)needsBoundedChild
                        sourceUrl:(NSString *)sourceUrl
                     headerLines:(NSArray<NSString *> *)headerLines
+                     lavfOptions:(NSString *)lavfOptions
                    playWhenReady:(BOOL)playWhenReady
                 initialPositionMs:(long long)initialPositionMs
                       controlsUrl:(NSString *)controlsUrl
@@ -1402,6 +1405,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
 
     [self startMpvWithSource:sourceUrl
                  headerLines:headerLines
+                 lavfOptions:lavfOptions
                 playWhenReady:playWhenReady
              initialPositionMs:initialPositionMs
               decoderPriority:decoderPriority];
@@ -1863,6 +1867,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
 
 - (void)startMpvWithSource:(NSString *)sourceUrl
                headerLines:(NSArray<NSString *> *)headerLines
+               lavfOptions:(NSString *)lavfOptions
               playWhenReady:(BOOL)playWhenReady
            initialPositionMs:(long long)initialPositionMs
             decoderPriority:(int)decoderPriority {
@@ -1914,6 +1919,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     setMpvOptionString(_mpv, "vo", "libmpv");
     setMpvOptionString(_mpv, "ao", "avfoundation,coreaudio,");
     setMpvOptionString(_mpv, "audio-channels", "auto");
+    setMpvOptionString(_mpv, "stop-playback-on-init-failure", "no");
     setMpvOptionString(_mpv, "hwdec", "auto");
     setMpvOptionString(_mpv, "gpu-hwdec-interop", "auto");
     if (decoderPriority == 0) {
@@ -1957,6 +1963,10 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
         setMpvOptionString(_mpv, "http-header-fields", headers.UTF8String);
         _streamHeaderFields = headers;
     }
+    // ClearKey keys for FFmpeg's DASH/MP4/HLS demuxers (see clearKeyLavfOptions). Never logged.
+    if (lavfOptions.length > 0) {
+        setMpvOptionString(_mpv, "demuxer-lavf-o", lavfOptions.UTF8String);
+    }
 
     int initResult = mpv_initialize(_mpv);
     if (initResult < 0) {
@@ -1971,6 +1981,8 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
         @throw [NSException exceptionWithName:@"PlayerBridgeError" reason:reason userInfo:nil];
     }
 
+    // Upstream 8246e4d6d: an end-of-file after an audio decoder/output error offers video-only playback.
+    _audioErrorSeen = NO;
     std::string startOption;
     if (initialPositionMs > 0) {
         char startBuffer[64];
@@ -2435,6 +2447,15 @@ static void nuvioMpvWakeup(void *ctx) {
             case MPV_EVENT_LOG_MESSAGE: {
                 const auto *message = static_cast<const mpv_event_log_message *>(event->data);
                 if (message) {
+                    if (message->log_level <= MPV_LOG_LEVEL_ERROR) {
+                        NSString *prefix = message->prefix ? [NSString stringWithUTF8String:message->prefix] : @"";
+                        NSString *text = message->text ? [NSString stringWithUTF8String:message->text] : @"";
+                        NSString *lowerText = text.lowercaseString;
+                        if ([prefix hasPrefix:@"ad"] || [prefix hasPrefix:@"ao"] ||
+                            [lowerText containsString:@"audio decoder"] || [lowerText containsString:@"audio output"]) {
+                            _audioErrorSeen = YES;
+                        }
+                    }
                     [self sendPlayerLog:message->prefix level:message->log_level text:message->text];
                 }
                 break;
@@ -2448,7 +2469,7 @@ static void nuvioMpvWakeup(void *ctx) {
                 if (end) {
                     _endFileReason.store((int)end->reason);
                     if (end->reason == MPV_END_FILE_REASON_ERROR) {
-                        [self sendPlayerEvent:@"mpvEndFileError" value:end->error];
+                        [self sendPlayerEvent:(_audioErrorSeen ? @"mpvEndFileAudioError" : @"mpvEndFileError") value:end->error];
                     }
                 }
                 break;
@@ -2763,6 +2784,10 @@ static void nuvioMpvWakeup(void *ctx) {
 
 - (void)selectAudioTrackId:(int)trackId {
     if (!_mpv) return;
+    if (trackId < 0) {
+        mpv_set_property_string(_mpv, "aid", "no");
+        return;
+    }
     int64_t id = trackId;
     mpv_set_property(_mpv, "aid", MPV_FORMAT_INT64, &id);
 }
@@ -3693,6 +3718,7 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
     jboolean needsBoundedChild,
     jstring sourceUrl,
     jobjectArray headerLines,
+    jstring lavfOptions,
     jboolean playWhenReady,
     jlong initialPositionMs,
     jstring controlsPageUrl,
@@ -3734,6 +3760,7 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
     std::string source = jstringToString(env, sourceUrl);
     std::string controls = jstringToString(env, controlsPageUrl);
     NSArray<NSString *> *headers = jstringArrayToNSArray(env, headerLines);
+    std::string lavf = jstringToString(env, lavfOptions);
     __block MpvWebPlayer *player = nil;
     __block NSString *error = nil;
     runOnMainSync(^{
@@ -3747,6 +3774,7 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
               needsBoundedChild:needsBoundedChild == JNI_TRUE
                     sourceUrl:[NSString stringWithUTF8String:source.c_str()]
                     headerLines:headers
+                     lavfOptions:[NSString stringWithUTF8String:lavf.c_str()]
                    playWhenReady:playWhenReady == JNI_TRUE
                 initialPositionMs:initialPositionMs
                      controlsUrl:[NSString stringWithUTF8String:controls.c_str()]

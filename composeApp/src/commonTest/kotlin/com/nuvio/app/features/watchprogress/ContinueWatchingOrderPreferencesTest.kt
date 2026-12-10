@@ -65,6 +65,16 @@ class ContinueWatchingOrderPreferencesTest {
     }
 
     @Test
+    fun `the stored premieres switch survives a reload - sync 19 fork decoder dropped it`() {
+        val off = decodeContinueWatchingPreferences("""{"show_premieres_in_cw":false}""")
+        assertNotNull(off)
+        assertFalse(off.showPremieresInCw)
+        val missing = decodeContinueWatchingPreferences("""{}""")
+        assertNotNull(missing)
+        assertTrue(missing.showPremieresInCw)
+    }
+
+    @Test
     fun `a payload that is not json decodes to null`() {
         assertNull(decodeContinueWatchingPreferences("not json"))
     }

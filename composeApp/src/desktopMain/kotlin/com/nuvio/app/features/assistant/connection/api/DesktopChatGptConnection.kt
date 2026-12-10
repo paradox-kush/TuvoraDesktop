@@ -43,6 +43,7 @@ fun createDesktopChatGptConnection(dataDir: Path): ChatGptConnection {
         signInWait = com.nuvio.app.features.assistant.internal.AssistantDeadlines
             .connectWaitMs(com.nuvio.app.features.assistant.internal.AssistantDeadlines.ConnectSurface.DESKTOP)
             .toDuration(kotlin.time.DurationUnit.MILLISECONDS),
+        onConnected = AssistantConnectedTelemetry.reporter("desktop", com.nuvio.app.core.telemetry.api.TelemetryAccess::emit),
     )
 }
 

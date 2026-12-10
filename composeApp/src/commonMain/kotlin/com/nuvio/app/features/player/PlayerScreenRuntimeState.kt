@@ -22,6 +22,7 @@ import com.nuvio.app.features.player.skip.SkipInterval
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.tracking.TrackingMediaReference
 import com.nuvio.app.features.watched.WatchedUiState
+import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressUiState
 import kotlinx.coroutines.CoroutineScope
 import com.nuvio.app.features.usenet.UsenetFallbackSession
@@ -35,6 +36,7 @@ internal data class PlayerSurfaceSource(
     val sourceAudioUrl: String?,
     val sourceHeaders: Map<String, String>,
     val sourceResponseHeaders: Map<String, String>,
+    val clearKeys: String?,
     val externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     val streamType: String?,
     val initialPositionMs: Long?,
@@ -196,13 +198,23 @@ internal class PlayerScreenRuntime(
     var activePauseDescription by mutableStateOf(pauseDescription)
     var activeVideoId by mutableStateOf(videoId)
     var activeSubtitleExtras by mutableStateOf(args.subtitleExtras)
-    var activeInitialPositionMs by mutableStateOf(initialPositionMs)
+    // A launch position made from a provider's runtime is replaced by the percentage it stands for,
+    // which the first seek places on the stream's own duration.
+    private val percentOnlyResumeFraction = WatchProgressRepository.progressForVideo(
+        videoId = videoId ?: parentMetaId,
+        parentMetaId = parentMetaId,
+        seasonNumber = seasonNumber,
+        episodeNumber = episodeNumber,
+    ).percentOnlyResumeFraction(initialPositionMs)
+    var activeInitialPositionMs by mutableStateOf(
+        if (percentOnlyResumeFraction != null) 0L else initialPositionMs,
+    )
     // Bumped by "Start from beginning": re-mounts the player surface so the file reopens at 0:00.
     var startOverGeneration by mutableStateOf(0)
     var startOverOffered by mutableStateOf(false)
     /** A resume has drawn its first frame ([ResumeLoadPolicy.playbackStarted]); not merely opened the file. */
     var resumePlaybackStarted by mutableStateOf(false)
-    var activeInitialProgressFraction by mutableStateOf(initialProgressFraction)
+    var activeInitialProgressFraction by mutableStateOf(percentOnlyResumeFraction ?: initialProgressFraction)
     var shouldPlay by mutableStateOf(true)
     var resizeMode by mutableStateOf(playerSettingsUiState.resizeMode.supportedOnCurrentPlatform())
     /** F36 manual zoom on top of [resizeMode]; restored per series by [restorePicturePreference]. */
@@ -247,6 +259,7 @@ internal class PlayerScreenRuntime(
      * Compose resource environment; tests replace it, since the Android host JVM has no resource system.
      */
     var resolveText: suspend (StringResource) -> String = { getString(it) }
+    var audioOnlyFallbackAvailable by mutableStateOf(false)
     var isScrubbingTimeline by mutableStateOf(false)
     var scrubbingPositionMs by mutableStateOf<Long?>(null)
     var pausedOverlayVisible by mutableStateOf(false)
@@ -327,6 +340,10 @@ internal class PlayerScreenRuntime(
     var nextEpisodeAutoPlayAutomatic by mutableStateOf(false)
     var nextEpisodePreloadJob by mutableStateOf<Job?>(null)
     var nextEpisodePreloadTriggered by mutableStateOf(false)
+    var consecutiveAutoPlayCount by mutableStateOf(0)
+    var stillWatchingCountdown by mutableStateOf<Int?>(null)
+    var stillWatchingJob by mutableStateOf<Job?>(null)
+    var stillWatchingPlaybackPaused by mutableStateOf(false)
     var pendingP2pSwitch by mutableStateOf<PendingPlayerP2pSwitch?>(null)
     var credentialRefreshJob by mutableStateOf<Job?>(null)
     // Bounded, URL-INDEPENDENT credential-refresh guard (see PlayerCredentialRefreshPolicy). A Stalker

@@ -221,6 +221,63 @@ class StreamAutoPlaySelectorTest {
     }
 
     @Test
+    fun `first stream mode auto selects nuvio app link`() {
+        val link = stream(
+            addonName = "Link Addon",
+            externalUrl = "nuvio://tmdb/movie/603",
+            name = "Open details",
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(link),
+            mode = StreamAutoPlayMode.FIRST_STREAM,
+            regexPattern = "",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("Link Addon"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+        )
+
+        assertEquals(link, selected)
+    }
+
+    @Test
+    fun `first stream mode auto selects tuvora app link`() {
+        val link = stream(
+            addonName = "Link Addon",
+            externalUrl = "tuvora://tmdb/movie/603",
+            name = "Open details",
+        )
+        val web = stream(
+            addonName = "Link Addon",
+            externalUrl = "https://example.com/watch",
+            name = "Open site",
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(link),
+            mode = StreamAutoPlayMode.FIRST_STREAM,
+            regexPattern = "",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("Link Addon"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+        )
+        val webSelected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(web),
+            mode = StreamAutoPlayMode.FIRST_STREAM,
+            regexPattern = "",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("Link Addon"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+        )
+
+        assertEquals(link, selected)
+        assertNull(webSelected)
+    }
+
+    @Test
     fun `timeout evaluation keeps pending regex debrid candidate open`() {
         val pending = stream(
             addonName = "Torrentio",

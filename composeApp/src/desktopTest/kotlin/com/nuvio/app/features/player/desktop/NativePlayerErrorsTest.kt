@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player.desktop
 
+import com.nuvio.app.features.player.AUDIO_DRM_ERROR_PREFIX
 import com.nuvio.app.features.player.MpvErrorLog
 import com.nuvio.app.features.player.mpvHttpStatusCode
 import kotlin.test.Test
@@ -36,6 +37,31 @@ class NativePlayerErrorsTest {
             "mpv_log level=30 prefix=cplayer message=mpv 0.39.0 failed",
             mpvDiagnosticLogLine("cplayer", 30, "mpv 0.39.0 failed\n"),
         )
+    }
+
+    /**
+     * Upstream 8246e4d6d sends "mpvEndFileAudioError" when the audio track failed to initialise but never read it on
+     * the Kotlin side: the error vanished and "Play anyway without audio" never showed (sync 19).
+     */
+    @Test
+    fun anAudioEndFileErrorIsAnAudioDrmFailure() {
+        val audio = mpvEndFileEventError("mpvEndFileAudioError", -14, null, offerPlayWithoutAudio = true)
+        assertTrue(audio != null && audio.startsWith(AUDIO_DRM_ERROR_PREFIX), audio)
+        val plain = mpvEndFileEventError("mpvEndFileError", -13, null)
+        assertTrue(plain != null && !plain.startsWith(AUDIO_DRM_ERROR_PREFIX), plain)
+        assertNull(mpvEndFileEventError("paused", 1.0.toInt(), null))
+    }
+
+    /**
+     * The bridges flag an end after any error-level `ad`/`ao` log line. Unless AudioOnlyFallbackPolicy allows the
+     * offer (a ClearKey source, not single-use, not IPTV), that end must read as an ordinary playback error: no
+     * "audio unavailable" hint and no "Play without audio" that would re-open the link.
+     */
+    @Test
+    fun anAudioEndFileErrorWithoutTheOfferIsAnOrdinaryError() {
+        val audio = mpvEndFileEventError("mpvEndFileAudioError", -13, null, offerPlayWithoutAudio = false)
+        assertTrue(audio != null && !audio.startsWith(AUDIO_DRM_ERROR_PREFIX), audio)
+        assertEquals(mpvEndFileEventError("mpvEndFileError", -13, null), audio)
     }
 
     @Test

@@ -516,12 +516,13 @@ internal fun StreamDestination(
                         filename = cached.filename,
                         videoSize = cached.videoSize,
                         bingeGroup = cached.bingeGroup,
+                        clearKeys = cached.clearKeys,
                     ),
                 ),
                 sourceFromLinkCache = true,
                 sourceAutoSelected = true,
             )
-            if (externalPlaybackReady) {
+            if (externalPlaybackReady && cached.clearKeys == null) {
                 openExternalPlayback(playerLaunch)
                 StreamsRepository.cancelLoading()
                 StreamsRepository.setOverlayVisible(false)
@@ -723,6 +724,7 @@ internal fun StreamDestination(
                 contentLanguage = resolveLaunchContentLanguage(),
                 addonLogo = stream.addonLogo,
                 streamDescription = stream.streamSubtitle,
+                clearKeys = stream.behaviorHints.clearKeys,
             )
         }
         val playerLaunch = PlayerLaunch(
@@ -1019,6 +1021,7 @@ internal fun StreamDestination(
                 contentLanguage = resolveLaunchContentLanguage(),
                 addonLogo = stream.addonLogo,
                 streamDescription = stream.streamSubtitle,
+                clearKeys = stream.behaviorHints.clearKeys,
             )
         }
         val playerLaunch = PlayerLaunch(

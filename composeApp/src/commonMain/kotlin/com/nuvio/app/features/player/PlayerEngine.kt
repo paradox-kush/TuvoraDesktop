@@ -34,6 +34,8 @@ interface PlayerEngineController {
      * can cost the viewer the half-working stream they still had.
      */
     fun resetVideoPipeline(): Boolean = false
+    /** Reloads the current stream with the audio track disabled (e.g. missing ClearKey audio key). */
+    fun playWithoutAudio() {}
     fun setPlaybackSpeed(speed: Float)
     fun setMuted(muted: Boolean) {}
     /** Adjusts output volume by [deltaFraction] on a 0..1 scale; true when the platform applied it. */
@@ -158,6 +160,8 @@ enum class PlayerControlsAction {
     RetryPlayback,
     /** The native error panel's "Send report" (Telemetry v2). The panel shows the outcome in its own button label. */
     SendReport,
+    /** The native error panel's "Play anyway without audio" (AudioOnlyFallbackPolicy; upstream 8246e4d6d). */
+    PlayWithoutAudio,
 }
 
 data class PlayerControlSubtitleFont(
@@ -230,6 +234,8 @@ data class PlayerControlsState(
     val playbackErrorRetryLabel: String = "",
     /** Empty = no "Send report" in the error panel; after a press it carries the outcome text. */
     val playbackErrorReportLabel: String = "",
+    /** Empty = the error panel offers no "Play anyway without audio" (AudioOnlyFallbackPolicy). */
+    val playbackErrorPlayWithoutAudioLabel: String = "",
     val sourcesPanelTitle: String = "Sources",
     val episodesPanelTitle: String = "Episodes",
     val streamsPanelTitle: String = "Streams",
@@ -265,7 +271,7 @@ data class PlayerControlsState(
     val customSubtitleStyleLabel: String = "Customize ASS/SSA styling",
     val forcedLabel: String = "Forced",
     val noneLabel: String = "None",
-    val fetchSubtitlesLabel: String = "Tap to fetch subtitles",
+    val noSubtitlesLabel: String = "No subtitles found",
     val subtitleDelayLabel: String = "Subtitle Delay",
     val resetLabel: String = "Reset",
     val autoSyncLabel: String = "Auto Sync",
@@ -347,6 +353,7 @@ data class PlayerControlsState(
     val nextEpisodeStatus: String = "",
     val nextEpisodeActionLabel: String = "Play",
     val nextEpisodePlayable: Boolean = false,
+    val nextEpisodeExitLabel: String = "",
     val showSubmitIntro: Boolean = false,
     val showVideoSettings: Boolean = false,
     val showSources: Boolean = false,
@@ -560,6 +567,8 @@ expect fun PlatformPlayerSurface(
      */
     originBoundHeaders: Map<String, String> = emptyMap(),
     sourceResponseHeaders: Map<String, String> = emptyMap(),
+    // ClearKey DRM pairs (`kid:key,kid:key`, hex) of the stream, or null.
+    clearKeys: String? = null,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle> = emptyList(),
     streamType: String? = null,
     /**

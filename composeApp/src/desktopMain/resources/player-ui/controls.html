@@ -208,6 +208,9 @@
         <div class="playback-error-content">
           <h1 class="playback-error-title" id="playbackErrorTitle">Playback error</h1>
           <p class="playback-error-message" id="playbackErrorMessage"></p>
+          <button class="playback-error-action" id="playbackErrorPlayWithoutAudio" type="button" data-command="playWithoutAudio" hidden>
+            <span id="playbackErrorPlayWithoutAudioLabel"></span>
+          </button>
           <button class="playback-error-action" id="playbackErrorRetry" type="button" data-command="retryPlayback" hidden>
             <span id="playbackErrorRetryLabel">Retry</span>
           </button>
@@ -250,9 +253,15 @@
           <span class="next-episode-title" id="nextEpisodeTitle"></span>
           <span class="next-episode-status" id="nextEpisodeStatus"></span>
         </span>
-        <span class="next-episode-action">
-          <svg><use href="#icon-play"></use></svg>
-          <span id="nextEpisodeAction">Play</span>
+        <span class="next-episode-actions">
+          <span class="next-episode-action">
+            <svg><use href="#icon-play"></use></svg>
+            <span id="nextEpisodeAction">Play</span>
+          </span>
+          <span class="next-episode-action next-episode-exit" id="nextEpisodeExit" hidden>
+            <svg><use href="#icon-close"></use></svg>
+            <span id="nextEpisodeExitLabel"></span>
+          </span>
         </span>
       </button>
 

@@ -227,7 +227,15 @@ object StreamAutoPlaySelector {
                     p2pInfoHash != null &&
                     !isPendingDebridAutoPlay(debridEnabled, activeResolverProviderId)
             ) ||
-            (debridEnabled && isAddonDebridCandidate && isReadyDebridAutoPlay(activeResolverProviderId))
+            (debridEnabled && isAddonDebridCandidate && isReadyDebridAutoPlay(activeResolverProviderId)) ||
+            // App links (tuvora://, and the inherited nuvio:// alias) open a page inside the app, unlike other
+            // external links (upstream 45787347f; fork: every scheme in APP_URL_SCHEMES).
+            (shouldOpenExternally && externalOpenUrl.isAppLink())
+
+    private fun String?.isAppLink(): Boolean {
+        val scheme = this?.substringBefore("://", missingDelimiterValue = "")?.lowercase() ?: return false
+        return scheme in com.nuvio.app.core.deeplink.APP_URL_SCHEMES
+    }
 
     private fun StreamItem.isReadyDebridAutoPlay(activeResolverProviderId: String?): Boolean =
         when {

@@ -70,8 +70,6 @@
     <string name="addons_modal_failure_title">Install Failed</string>
     <string name="addons_modal_success_message">%1$s was validated and added successfully.</string>
     <string name="addons_modal_success_title">Addon Installed</string>
-    <string name="addons_move_down">Move addon down</string>
-    <string name="addons_move_up">Move addon up</string>
     <string name="addons_overview_active">Active</string>
     <string name="addons_overview_addons">Addons</string>
     <string name="addons_overview_catalogs">Catalogs</string>
@@ -332,7 +330,6 @@
     <string name="collections_folder_count">%1$d folder(s)</string>
     <string name="collections_folder_empty_items">No items found</string>
     <string name="collections_folder_not_found">Folder not found</string>
-    <string name="collections_detail_empty">This collection has no tabs</string>
     <string name="collections_header">Collections</string>
     <string name="collections_import_header">Import Collections</string>
     <string name="collections_import_json_placeholder">JSON</string>
@@ -470,8 +467,9 @@
     <string name="compose_player_chapter_remaining">%1$s left</string>
     <string name="compose_player_panel_streams">Streams</string>
     <string name="compose_player_playback_error">Playback error</string>
+    <string name="compose_player_play_without_audio">Play anyway without audio</string>
+    <string name="compose_player_audio_unavailable_hint">The audio track of this stream cannot be decrypted because its DRM key is missing. You can still watch the video without audio.</string>
     <string name="compose_player_playing">Playing</string>
-    <string name="compose_player_fetch_subtitles">Tap to fetch subtitles</string>
     <string name="compose_player_go_back">Go back</string>
     <string name="compose_player_reload">Reload</string>
     <string name="compose_player_reset">Reset</string>
@@ -608,7 +606,7 @@
     <string name="sentry_turn_off">Turn off</string>
     <string name="sentry_turn_on">Turn on</string>
     <string name="settings_advanced_clear_cw_cache">Clear Continue Watching Cache</string>
-    <string name="settings_advanced_clear_cw_cache_subtitle">Remove cached Continue Watching data and refresh watch progress</string>
+    <string name="settings_advanced_clear_cw_cache_subtitle">Remove cached Continue Watching data, refresh watch progress and check the calendar schedules again</string>
     <string name="settings_advanced_clear_cw_cache_done">Cache cleared</string>
     <string name="settings_licenses_attributions_section_app">APP LICENSE</string>
     <string name="settings_licenses_attributions_section_data">DATA &amp; SERVICES</string>
@@ -725,6 +723,7 @@
     <string name="settings_appearance_app_icon_change_failed">The icon could not be changed. Please try again.</string>
     <string name="settings_appearance_app_icon_copper">Copper</string>
     <string name="settings_appearance_app_icon_emerald">Emerald</string>
+    <string name="settings_appearance_app_icon_gold">Gold</string>
     <string name="settings_appearance_app_icon_graphite">Graphite</string>
     <string name="settings_appearance_app_icon_original">Original</string>
     <string name="settings_appearance_app_icon_rose_gold">Rose Gold</string>
@@ -776,6 +775,12 @@
     <string name="settings_homescreen_no_sources_selected">No hero sources selected</string>
     <string name="settings_homescreen_not_in_hero">Not in hero</string>
     <string name="settings_homescreen_pin_to_move_toast">Remove pin to top from collection to move</string>
+    <string name="settings_homescreen_follow_addons_order">Follow addons order</string>
+    <string name="settings_homescreen_follow_addons_order_description">Catalogs follow the addon order and each addon's manifest. Collections can still be moved between addons.</string>
+    <plurals name="settings_homescreen_addon_catalog_count">
+        <item quantity="one">%1$d catalog</item>
+        <item quantity="other">%1$d catalogs</item>
+    </plurals>
     <string name="settings_homescreen_pinned">Pinned</string>
     <string name="settings_homescreen_pinned_to_top">Pinned to top</string>
     <string name="settings_homescreen_reorder">Reorder</string>
@@ -892,7 +897,11 @@
     <string name="settings_continue_watching_resume_prompt_title">Resume prompt on launch</string>
     <string name="settings_continue_watching_blur_next_up_description">Blur unwatched episode thumbnails in Continue Watching to avoid spoilers.</string>
     <string name="settings_continue_watching_blur_next_up_title">Blur Unwatched in Continue Watching</string>
+    <string name="settings_continue_watching_blur_calendar_title">Blur Unwatched in Calendar</string>
+    <string name="settings_continue_watching_calendar_only_description">Poster cards do not show episode thumbnails, so this applies only to the episode calendar.</string>
     <string name="settings_continue_watching_show_unaired_next_up_description">Include upcoming episodes in Continue Watching before they air.</string>
+    <string name="settings_continue_watching_show_premieres_title">Show Premieres in Continue Watching</string>
+    <string name="settings_continue_watching_show_premieres_description">Show the first episode of new series from your library in Continue Watching.</string>
     <string name="settings_continue_watching_show_unaired_next_up_title">Show Unaired Next Up Episodes</string>
     <string name="settings_continue_watching_section_sort_order">SORT ORDER</string>
     <string name="settings_continue_watching_sort_mode_title">Sort Order</string>
@@ -927,6 +936,7 @@
     <string name="settings_continue_watching_up_next_title">Next Up From Furthest Episode</string>
     <string name="settings_continue_watching_use_episode_thumbnails_description">Prefer episode thumbnails when available.</string>
     <string name="settings_continue_watching_use_episode_thumbnails_title">Prefer Episode Thumbnails in Continue Watching</string>
+    <string name="settings_continue_watching_use_episode_thumbnails_calendar_title">Prefer Episode Thumbnails in Calendar</string>
     <string name="settings_content_discovery_section_home">HOME</string>
     <string name="settings_content_discovery_section_sources">SOURCES</string>
     <string name="settings_content_discovery_section_search">SEARCH</string>
@@ -1061,6 +1071,7 @@
     <string name="settings_meta_details_description">Runtime, status, release, language, and related info.</string>
     <string name="settings_meta_hero_trailer_playback">Hero Trailer Playback</string>
     <string name="settings_meta_hero_trailer_playback_description">Play trailer previews in the metadata hero when a trailer is available.</string>
+    <string name="settings_meta_hero_trailer_playback_description_direct_only">Play trailer previews in the metadata hero when a trailer is available. Requires a meta addon that returns direct trailer streams, YouTube trailers are not supported in this version.</string>
     <string name="settings_meta_episode_cards">Episode Cards</string>
     <string name="settings_meta_episode_cards_description">Choose how episodes are rendered on the metadata screen.</string>
     <string name="settings_meta_episode_style_horizontal">Horizontal</string>
@@ -1086,18 +1097,10 @@
     <string name="settings_meta_tab_layout_description">Group sections into tabs like the TV app. Assign up to 3 sections per tab group.</string>
     <string name="settings_meta_trailers">Trailers</string>
     <string name="settings_meta_trailers_description">Trailer rail and playback shortcuts.</string>
-    <string name="settings_notifications_disabled_in_app">Notifications are currently disabled in Tuvora.</string>
     <string name="settings_notifications_episode_release_alerts">Episode release alerts</string>
     <string name="settings_notifications_episode_release_alerts_description">Schedule local notifications when a new episode for a saved show becomes available.</string>
     <string name="settings_notifications_permission_disabled">System notifications are disabled for Tuvora. Enable them to receive alerts and test notifications.</string>
-    <string name="settings_notifications_scheduled_count">%1$d release alerts are currently scheduled on this device.</string>
     <string name="settings_notifications_section_alerts">ALERTS</string>
-    <string name="settings_notifications_section_test">TEST</string>
-    <string name="settings_notifications_send_test">Send Test Notification</string>
-    <string name="settings_notifications_sending_test">Sending Test Notification...</string>
-    <string name="settings_notifications_test_for_title">Send a local test notification for %1$s.</string>
-    <string name="settings_notifications_test_requires_saved_show">Save a show to your library first to test notifications.</string>
-    <string name="settings_notifications_test_title">Test notification</string>
     <string name="community_section_title">Community</string>
     <string name="community_section_description">See the people building and supporting Tuvora across Mobile, TV, and Web.</string>
     <string name="community_membership_title">Tuvora Supporter Membership</string>
@@ -1164,6 +1167,9 @@
     <string name="settings_playback_auto_play_next_episode_description">Start next episode automatically when prompt appears.</string>
     <string name="settings_playback_auto_play_next_episode_fallback">Fallback when binge group fails</string>
     <string name="settings_playback_auto_play_next_episode_fallback_description">Auto-select first available stream if binge group is not found. When off, shows the stream picker instead.</string>
+    <string name="settings_playback_still_watching">Are You Still Watching?</string>
+    <string name="settings_playback_still_watching_description">Prompt after consecutive auto-played episodes.</string>
+    <string name="settings_playback_still_watching_threshold">Episode Threshold</string>
     <string name="settings_playback_decoder_device_only">Device decoders only</string>
     <string name="settings_playback_decoder_prefer_app">Prefer app decoders (FFmpeg)</string>
     <string name="settings_playback_decoder_prefer_device">Prefer device decoders</string>
@@ -1251,8 +1257,6 @@
     <string name="settings_playback_render_mode_video_effect_description">Draws subtitles directly onto each video frame. Frame-accurate timing on all hardware. HDR content is tone-mapped to SDR.</string>
     <string name="settings_playback_render_mode_overlay">Overlay</string>
     <string name="settings_playback_render_mode_overlay_description">Renders subtitles on a separate surface layer. Preserves HDR output. Subtitle timing may not be perfectly accurate on some devices.</string>
-    <string name="settings_playback_iptv_first">Show IPTV playlists first</string>
-    <string name="settings_playback_iptv_first_description">IPTV movies and episodes appear above add-on sources, and autoplay tries them first.</string>
     <string name="settings_playback_reuse_last_link">Reuse Last Link</string>
     <string name="settings_playback_reuse_last_link_description">Auto-play your last working stream for this same movie/episode when cache is still valid</string>
     <string name="settings_playback_secondary_audio_language">Secondary Audio Language</string>
@@ -1294,6 +1298,7 @@
     <string name="settings_playback_subtitle_outline_description">Draw a border around subtitle text.</string>
     <string name="settings_playback_subtitle_show_preferred_only">Show Only Preferred Languages</string>
     <string name="settings_playback_subtitle_show_preferred_only_description">Only show subtitles matching your preferred subtitle languages.</string>
+    <string name="settings_playback_subtitle_show_preferred_only_needs_language">Choose a preferred or secondary subtitle language first.</string>
     <string name="settings_playback_subtitle_size">Subtitle Size</string>
     <string name="settings_playback_subtitle_strip_sdh">Strip SDH Subtitles</string>
     <string name="settings_playback_subtitle_strip_sdh_description">Hide sound descriptions and speaker labels from text subtitles.</string>
@@ -1583,6 +1588,9 @@
     <string name="player_next_episode_playing_via_countdown">Playing via %1$s in %2$ds…</string>
     <string name="player_next_episode_thumbnail">Next episode thumbnail</string>
     <string name="player_next_episode_unaired">Unaired</string>
+    <string name="player_still_watching_title">Are you still watching?</string>
+    <string name="player_still_watching_countdown">Stopping in %1$d</string>
+    <string name="player_still_watching_exit">Exit</string>
     <string name="player_skip">Skip</string>
     <string name="player_skip_intro">Skip Intro</string>
     <string name="player_skip_outro">Skip Outro</string>
@@ -1782,23 +1790,6 @@
     <string name="profile_custom_avatar_url_placeholder">https://example.com/avatar.png</string>
     <string name="profile_delete_confirm_message">All data for &quot;%1$s&quot; will be permanently deleted.</string>
     <string name="profile_delete_title">Delete Profile</string>
-    <string name="profile_copy_settings_label">Copy Settings</string>
-    <string name="profile_copy_settings_title">Copy Settings to %1$s</string>
-    <string name="profile_copy_settings_subtitle">Choose a source profile. Its supported desktop settings will replace this profile’s settings once.</string>
-    <string name="profile_copy_settings_from">Copy from</string>
-    <string name="profile_copy_settings_action">Copy Settings</string>
-    <string name="profile_copy_settings_copying">Copying…</string>
-    <string name="profile_copy_settings_retry">Retry</string>
-    <string name="profile_copy_settings_primary_source">%1$s (Primary)</string>
-    <string name="profile_copy_settings_credentials_off">API Keys: Do Not Copy</string>
-    <string name="profile_copy_settings_credentials_on">API Keys: Copy Missing Keys</string>
-    <string name="profile_copy_settings_details">Existing API keys are kept. OAuth, addons, plugins, home layout, PIN, history, library, downloads, and device-specific settings stay unchanged.</string>
-    <string name="profile_copy_settings_success">Settings copied from %1$s to %2$s.</string>
-    <string name="profile_copy_settings_error">Could not copy settings. Check your connection and try again.</string>
-    <string name="profile_copy_settings_error_sign_in">Sign in to copy settings between profiles.</string>
-    <string name="profile_copy_settings_error_no_settings">That profile has no settings saved on this app yet, so there is nothing to copy. Open it once, then try again.</string>
-    <string name="profile_copy_settings_error_rate_limited">Too many copies in a short time. Try again in a few minutes.</string>
-    <string name="profile_copy_settings_error_timeout">Copying is taking too long. Check your connection and try again.</string>
     <string name="profile_edit_add_title">Add Profile</string>
     <string name="profile_edit_edit_title">Edit Profile</string>
     <string name="profile_enter_current_pin">Enter current PIN</string>
@@ -1821,16 +1812,6 @@
     <string name="profile_unnamed">Unnamed profile</string>
     <string name="profile_use_primary_addons">Use Primary Addons</string>
     <string name="profile_use_primary_addons_description">Share the main profile's addon setup instead of managing a separate list.</string>
-    <string name="profile_kids">Kids profile</string>
-    <string name="profile_kids_description">No assistant on this profile. It doesn&apos;t filter what can be watched.</string>
-    <string name="profile_kids_locked">Switch to an adult profile to change this.</string>
-    <string name="profile_kids_tag">Kids</string>
-    <string name="profile_kids_no_pin_hint">Set a PIN on an adult profile so kids can&apos;t change this.</string>
-    <string name="profile_manage_choose_guardian_title">Unlock profile management</string>
-    <string name="profile_manage_choose_guardian_message">Choose an adult profile and enter its PIN.</string>
-    <string name="profile_manage_requires_sign_in">Sign in to manage profiles.</string>
-    <string name="profile_manage_pin_check_failed">Couldn&apos;t check the PIN.</string>
-    <string name="profile_manage_pin_check_failed_message">Profile editing stays locked until the PIN can be checked.</string>
     <string name="profile_who_is_watching">Who&apos;s watching?</string>
     <string name="profile_already_active">You&apos;re already on &quot;%1$s&quot;</string>
     <string name="provider_downloaded">Downloaded</string>
@@ -1848,8 +1829,6 @@
     <string name="streams_empty_no_addons_message">Install an addon first to load streams for this title.</string>
     <string name="streams_empty_no_stream_addon_message">Your installed addons do not provide streams for this type of title.</string>
     <string name="streams_empty_no_stream_addon_title">No stream addon available</string>
-    <string name="streams_empty_store_no_match_message">None of your playlists or media servers have this title. Add-on streams aren’t available in this version of Tuvora.</string>
-    <string name="streams_empty_store_build_message">This version of Tuvora plays from IPTV playlists and media servers. Add-on streams aren’t available in this version.</string>
     <string name="streams_empty_no_streams_message">None of your installed addons returned streams for this title.</string>
     <string name="streams_episode_badge">S%1$d E%2$d</string>
     <string name="streams_episode_fallback_title">Episode</string>
@@ -1876,7 +1855,6 @@
     <string name="streams_no_direct_link">No direct stream link available</string>
     <string name="streams_no_metadata">No metadata available</string>
     <string name="streams_refresh">Refresh streams</string>
-    <string name="streams_iptv_first">IPTV first</string>
     <string name="streams_resume_from_percent">Resume from %1$d%</string>
     <string name="streams_resume_from_time">Resume from %1$s</string>
     <string name="streams_size">SIZE %1$s</string>
@@ -1890,7 +1868,6 @@
     <string name="external_player_unavailable">No external player is available</string>
     <string name="trailer_close">Close trailer</string>
     <string name="trailer_unable_to_play">Unable to play trailer</string>
-    <string name="trailer_stalled">The trailer stopped loading.</string>
     <string name="trakt_lists_load_failed">Failed to load Trakt lists</string>
     <string name="trakt_lists_update_failed">Failed to update Trakt lists</string>
     <string name="tracking_lists_update_failed">Failed to update tracking lists</string>
@@ -1953,9 +1930,6 @@
     <string name="library_remove_title">Remove from Library?</string>
     <string name="media_movie">Movie</string>
     <string name="notifications_channel_episode_releases_description">Alerts when a saved show's new episode is released.</string>
-    <string name="notifications_test_preview_body">Preview episode release alert.</string>
-    <string name="notifications_test_send_failed">Failed to send a test notification.</string>
-    <string name="notifications_test_sent_for">Test notification sent for %1$s.</string>
     <string name="player_unable_to_play_stream">Unable to play this stream.</string>
     <string name="player_error_stream_expired">The stream link has expired. Try a different source.</string>
     <string name="player_error_stream_removed">The stream link has expired or been removed. Try a different source.</string>
@@ -2400,7 +2374,6 @@
     <string name="collections_tmdb_company_not_found">TMDB company not found</string>
     <string name="collections_tmdb_discover_no_data">TMDB discover returned no data</string>
     <string name="collections_tmdb_list_not_found">TMDB list not found</string>
-    <string name="collections_editor_titles_source_subtitle">%1$d titles</string>
     <string name="collections_tmdb_missing_collection_id">Missing TMDB collection ID</string>
     <string name="collections_tmdb_missing_list_id">Missing TMDB list ID</string>
     <string name="collections_tmdb_missing_person_id">Missing TMDB person ID</string>
@@ -2530,6 +2503,14 @@
     </plurals>
     <string name="cw_new_episode">New Episode</string>
     <string name="cw_new_season">New Season</string>
+    <string name="cw_premiere">Premiere</string>
+    <string name="cw_premiere_date">Premieres %1$s</string>
+    <string name="cw_premiere_today">Premieres Today</string>
+    <string name="cw_premiere_tomorrow">Premieres Tomorrow</string>
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">Premieres in %1$d Day</item>
+        <item quantity="other">Premieres in %1$d Days</item>
+    </plurals>
     <!-- Pass 4 — platform stubs and dynamic title fallbacks -->
     <string name="collections_editor_trakt_list_title_format">Trakt List %1$s</string>
     <string name="external_player_android_system">Android system player</string>
@@ -2735,6 +2716,64 @@
     <string name="window_menu_window">Window</string>
     <string name="window_menu_close">Close Window</string>
     <string name="window_menu_minimize">Minimize</string>
+    <string name="calendar_title">Calendar</string>
+    <string name="calendar_today">Today</string>
+    <string name="calendar_tomorrow">Tomorrow</string>
+    <string name="calendar_yesterday">Yesterday</string>
+    <string name="calendar_updating">Updating…</string>
+    <string name="calendar_empty_title">No upcoming episodes</string>
+    <string name="calendar_empty_subtitle">New episodes of series in your library and the shows you are watching appear here</string>
+    <string name="calendar_view_month">Month</string>
+    <string name="calendar_view_agenda">Agenda</string>
+    <string name="calendar_previous_month">Previous month</string>
+    <string name="calendar_next_month">Next month</string>
+    <string name="calendar_day_empty">Nothing airing</string>
+    <string name="calendar_aired">Aired</string>
+    <string name="calendar_upcoming">Upcoming</string>
+    <string name="calendar_premiere">Premiere</string>
+    <string name="calendar_next_airing">Next: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
+    <string name="player_android_libmpv_output_gpu_next_desc">Modern libmpv renderer with higher quality processing.</string>
+    <string name="player_android_libmpv_output_gpu_desc">Compatibility renderer for devices that have issues with GPU next.</string>
+    <string name="collections_detail_empty">This collection has no tabs</string>
+    <string name="settings_notifications_disabled_in_app">Notifications are currently disabled in Tuvora.</string>
+    <string name="settings_playback_iptv_first">Show IPTV playlists first</string>
+    <string name="settings_playback_iptv_first_description">IPTV movies and episodes appear above add-on sources, and autoplay tries them first.</string>
+    <string name="profile_copy_settings_label">Copy Settings</string>
+    <string name="profile_copy_settings_title">Copy Settings to %1$s</string>
+    <string name="profile_copy_settings_subtitle">Choose a source profile. Its supported desktop settings will replace this profile’s settings once.</string>
+    <string name="profile_copy_settings_from">Copy from</string>
+    <string name="profile_copy_settings_action">Copy Settings</string>
+    <string name="profile_copy_settings_copying">Copying…</string>
+    <string name="profile_copy_settings_retry">Retry</string>
+    <string name="profile_copy_settings_primary_source">%1$s (Primary)</string>
+    <string name="profile_copy_settings_credentials_off">API Keys: Do Not Copy</string>
+    <string name="profile_copy_settings_credentials_on">API Keys: Copy Missing Keys</string>
+    <string name="profile_copy_settings_details">Existing API keys are kept. OAuth, addons, plugins, home layout, PIN, history, library, downloads, and device-specific settings stay unchanged.</string>
+    <string name="profile_copy_settings_success">Settings copied from %1$s to %2$s.</string>
+    <string name="profile_copy_settings_error">Could not copy settings. Check your connection and try again.</string>
+    <string name="profile_copy_settings_error_sign_in">Sign in to copy settings between profiles.</string>
+    <string name="profile_copy_settings_error_no_settings">That profile has no settings saved on this app yet, so there is nothing to copy. Open it once, then try again.</string>
+    <string name="profile_copy_settings_error_rate_limited">Too many copies in a short time. Try again in a few minutes.</string>
+    <string name="profile_copy_settings_error_timeout">Copying is taking too long. Check your connection and try again.</string>
+    <string name="profile_kids">Kids profile</string>
+    <string name="profile_kids_description">No assistant on this profile. It doesn&apos;t filter what can be watched.</string>
+    <string name="profile_kids_locked">Switch to an adult profile to change this.</string>
+    <string name="profile_kids_tag">Kids</string>
+    <string name="profile_kids_no_pin_hint">Set a PIN on an adult profile so kids can&apos;t change this.</string>
+    <string name="profile_manage_choose_guardian_title">Unlock profile management</string>
+    <string name="profile_manage_choose_guardian_message">Choose an adult profile and enter its PIN.</string>
+    <string name="profile_manage_requires_sign_in">Sign in to manage profiles.</string>
+    <string name="profile_manage_pin_check_failed">Couldn&apos;t check the PIN.</string>
+    <string name="profile_manage_pin_check_failed_message">Profile editing stays locked until the PIN can be checked.</string>
+    <string name="streams_empty_store_no_match_message">None of your playlists or media servers have this title. Add-on streams aren’t available in this version of Tuvora.</string>
+    <string name="streams_empty_store_build_message">This version of Tuvora plays from IPTV playlists and media servers. Add-on streams aren’t available in this version.</string>
+    <string name="streams_iptv_first">IPTV first</string>
+    <string name="trailer_stalled">The trailer stopped loading.</string>
+    <string name="collections_editor_titles_source_subtitle">%1$d titles</string>
     <string name="compose_player_retry">Retry</string>
     <string name="player_live_reconnect_failed">The channel stopped streaming and wouldn't reconnect after several tries. Your provider may have closed the connection or hit its connection limit. Try again in a moment.</string>
     <string name="player_vod_start_failed">This stream didn't start. It may be slow, offline, or its video output failed to start. Check your connection and retry, or pick another source.</string>
@@ -2842,14 +2881,12 @@
     <string name="compose_livetv_pinned_channel">Pinned channel</string>
     <string name="compose_livetv_search_channels">Search channels</string>
     <string name="compose_livetv_search_no_match">No channels match “%1$s”</string>
-    <!-- F1/F2: copies of one channel (other qualities, other playlists) and the automatic backup switch. -->
     <string name="compose_livetv_sources_chip">Copies · %1$d</string>
     <string name="compose_livetv_backup_chip">Backup · %1$s</string>
     <string name="compose_livetv_sources_title">Copies of %1$s</string>
     <string name="compose_livetv_sources_hint">If a copy stops working, Tuvora quietly switches to the next one.</string>
     <string name="compose_livetv_sources_playing">Playing</string>
     <string name="compose_livetv_sources_row">%1$s · %2$s</string>
-    <!-- F32 + F3: Live TV sort & filter -->
     <string name="livetv_list_sort_button">Sort: %1$s</string>
     <string name="livetv_list_sort_playlist">Playlist order</string>
     <string name="livetv_list_sort_az">A–Z</string>
@@ -3114,7 +3151,6 @@
     <string name="recordings_rec_badge">REC</string>
     <string name="recordings_confirm_clash">Heads up: this overlaps with %1$s on the same playlist. Both are kept, but your provider may limit connections.</string>
     <string name="recordings_cancelled_toast">Recording cancelled.</string>
-    <!-- Recording rules (R2): series new-only, repeating slots, keywords -->
     <string name="recordings_action_skip">Skip this one</string>
     <string name="recordings_action_more_rules">More ways to record</string>
     <string name="recordings_action_series_new_only">New episodes only</string>
@@ -3151,10 +3187,8 @@
     <string name="recordings_weekday_4">Fri</string>
     <string name="recordings_weekday_5">Sat</string>
     <string name="recordings_weekday_6">Sun</string>
-    <string name="calendar_title">Calendar</string>
     <string name="calendar_open">Open calendar</string>
     <string name="calendar_view_list">List</string>
-    <string name="calendar_view_month">Month</string>
     <string name="calendar_section_just_aired">Just aired</string>
     <string name="calendar_section_today">Today</string>
     <string name="calendar_section_tomorrow">Tomorrow</string>
@@ -3170,14 +3204,12 @@
     <string name="calendar_label_mid_season_finale">Mid-season finale</string>
     <string name="calendar_label_season_finale">Season finale</string>
     <string name="calendar_label_series_finale">Series finale</string>
-    <string name="calendar_empty_title">Nothing on the horizon</string>
     <string name="calendar_empty_body">Shows in your library and the ones you are watching land here when a new episode is dated. Press and hold + on a show to turn on its reminder.</string>
     <string name="calendar_failed_title">Couldn't load the calendar</string>
     <string name="calendar_failed_body">The TV listings didn't answer. Your shows are safe; the listings are just being shy.</string>
     <string name="calendar_failed_timeout_body">The TV listings are taking too long. We'll keep fetching in the background.</string>
     <string name="calendar_update_failed">Couldn't update · showing what we had</string>
     <string name="calendar_retry">Retry</string>
-    <string name="calendar_updating">Updating %1$d shows…</string>
     <string name="calendar_bell_off">Remind me of new episodes</string>
     <string name="calendar_bell_applies_now">Applies right away</string>
     <string name="calendar_hide_title">Hide from calendar</string>
@@ -3193,8 +3225,6 @@
     <string name="calendar_reminder_dismiss">Got it</string>
     <string name="calendar_reminder_note_one">New episode of %1$s is out</string>
     <string name="calendar_reminder_note_many">%1$d new episodes are out</string>
-    <string name="calendar_previous_month">Previous month</string>
-    <string name="calendar_next_month">Next month</string>
     <string name="calendar_weekday_1">Mon</string>
     <string name="calendar_weekday_2">Tue</string>
     <string name="calendar_weekday_3">Wed</string>
@@ -3346,4 +3376,14 @@
     <string name="settings_continue_watching_order_resume_first_desc">Half-watched things first, then next episodes. We guess; you overrule.</string>
     <string name="settings_continue_watching_order_recent">Most recent first</string>
     <string name="settings_continue_watching_order_recent_desc">Sort all items by when you last watched them</string>
+    <string name="notifications_test_preview_body">Preview episode release alert.</string>
+    <string name="notifications_test_send_failed">Failed to send a test notification.</string>
+    <string name="notifications_test_sent_for">Test notification sent for %1$s.</string>
+    <string name="settings_notifications_scheduled_count">%1$d release alerts are currently scheduled on this device.</string>
+    <string name="settings_notifications_section_test">TEST</string>
+    <string name="settings_notifications_send_test">Send Test Notification</string>
+    <string name="settings_notifications_sending_test">Sending Test Notification...</string>
+    <string name="settings_notifications_test_for_title">Send a local test notification for %1$s.</string>
+    <string name="settings_notifications_test_requires_saved_show">Save a show to your library first to test notifications.</string>
+    <string name="settings_notifications_test_title">Test notification</string>
 </resources>
