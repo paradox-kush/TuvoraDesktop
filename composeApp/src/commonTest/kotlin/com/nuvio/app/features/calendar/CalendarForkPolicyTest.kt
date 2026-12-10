@@ -8,7 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** Sync 19 fork guards on upstream's episode calendar: no cloud RPCs, no schedule lookups for own/server ids. */
+/** Sync 19 fork guards on upstream's episode calendar: cloud sync only for allowed ids, no schedule lookups for own/server ids. */
 class CalendarForkPolicyTest {
 
     @BeforeTest
@@ -18,12 +18,42 @@ class CalendarForkPolicyTest {
     }
 
     @Test
-    fun cloudSyncStaysOffWhileTheBackendHasNoCalendarRpcs() {
-        assertFalse(CalendarForkPolicy.BACKEND_HAS_CALENDAR_RPCS)
-        assertFalse(CalendarForkPolicy.syncsWithCloud(hasAccount = true))
-        assertFalse(CalendarForkPolicy.syncsWithCloud(hasAccount = false, backendHasRpcs = true))
-        assertTrue(CalendarForkPolicy.syncsWithCloud(hasAccount = true, backendHasRpcs = true))
+    fun cloudSyncIsOnForSignedInAccountsOnly() {
+        // nuvio-backend 20261210130000_calendar_series_sync.sql ships the RPCs.
+        assertTrue(CalendarForkPolicy.BACKEND_HAS_CALENDAR_RPCS)
+        assertTrue(CalendarForkPolicy.syncsWithCloud(hasAccount = true))
+        assertFalse(CalendarForkPolicy.syncsWithCloud(hasAccount = false))
+        // The switch still turns it off whole (a build released before the backend had the RPCs).
+        assertFalse(CalendarForkPolicy.syncsWithCloud(hasAccount = true, backendHasRpcs = false))
     }
+
+    @Test
+    fun pushSendsOnlyPendingSeriesWhoseIdsMaySync() {
+        val snapshot = CalendarSnapshot(
+            series = listOf(
+                calendarSeries("tt0944947"),
+                calendarSeries("xtream:http://panel.example:8080|user:series:42"),
+                calendarSeries("XTREAM:acct:series:1"),
+                calendarSeries("srv1:jellyfin:42"),
+                calendarSeries("tmdb:1399"),
+            ),
+            pending = setOf(
+                "tt0944947",
+                "xtream:http://panel.example:8080|user:series:42",
+                "XTREAM:acct:series:1",
+                "srv1:jellyfin:42",
+            ),
+        )
+
+        assertEquals(listOf("tt0944947"), snapshot.pushRows().map { it.contentId })
+    }
+
+    private fun calendarSeries(id: String) = CalendarSeries(
+        contentId = id,
+        contentType = "series",
+        fetchedAt = 1L,
+        nextRefreshAt = 2L,
+    )
 
     @Test
     fun ownSourceAndMediaServerIdsAreNeverLookedUp() {
