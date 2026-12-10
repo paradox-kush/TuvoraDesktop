@@ -127,6 +127,12 @@ fun registerFeatureContributions() {
     SportsAlertsSettingsSectionAccess.register(SportsAlertsSettingsSectionImpl)
     // Settings › Account › Signed-in devices (list_my_sessions / revoke_my_session).
     com.nuvio.app.core.contracts.SignedInDevicesSectionAccess.register(com.nuvio.app.features.devices.api.SignedInDevicesFeature.settingsSection)
+    // Settings > Tracking: "Keep tracker sign-ins in my Tuvora account" (the logic is installed in FeatureContributions).
+    com.nuvio.app.features.trackersync.api.TrackerSignInSyncFeature.settings?.let { settings ->
+        com.nuvio.app.core.contracts.TrackerSignInSettingsSectionAccess.register(
+            com.nuvio.app.features.trackersync.api.TrackerSignInSettingsUi.section(settings),
+        )
+    }
     // Tuvora Assistant (Desktop side panel; null where this repo does not ship it). App facts go in as plain ports.
     com.nuvio.app.features.assistant.api.createPlatformAssistant(
         activeProfile = AssistantWiring.activeProfile,
