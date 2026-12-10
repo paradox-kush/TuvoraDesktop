@@ -16,6 +16,8 @@ const playbackErrorRetry = document.getElementById("playbackErrorRetry");
 const playbackErrorRetryLabel = document.getElementById("playbackErrorRetryLabel");
 const playbackErrorReport = document.getElementById("playbackErrorReport");
 const playbackErrorReportLabel = document.getElementById("playbackErrorReportLabel");
+const playbackErrorPlayWithoutAudio = document.getElementById("playbackErrorPlayWithoutAudio");
+const playbackErrorPlayWithoutAudioLabel = document.getElementById("playbackErrorPlayWithoutAudioLabel");
 const playbackErrorActionLabel = document.getElementById("playbackErrorActionLabel");
 const pauseMetadataOverlay = document.getElementById("pauseMetadataOverlay");
 const pauseWatchingLabel = document.getElementById("pauseWatchingLabel");
@@ -270,6 +272,7 @@ let state = {
   playbackErrorActionLabel: "Go back",
   playbackErrorRetryLabel: "",
   playbackErrorReportLabel: "",
+  playbackErrorPlayWithoutAudioLabel: "",
   sourcesPanelTitle: "Sources",
   episodesPanelTitle: "Episodes",
   streamsPanelTitle: "Streams",
@@ -2674,6 +2677,11 @@ const renderPlaybackError = () => {
   playbackErrorReport.hidden = !reportText;
   playbackErrorReportLabel.textContent = reportText;
   if (reportText) playbackErrorReport.setAttribute("aria-label", reportText);
+  // Only for a ClearKey source whose audio failed (AudioOnlyFallbackPolicy): empty label = hidden.
+  const noAudioText = String(state.playbackErrorPlayWithoutAudioLabel || "").trim();
+  playbackErrorPlayWithoutAudio.hidden = !noAudioText;
+  playbackErrorPlayWithoutAudioLabel.textContent = noAudioText;
+  if (noAudioText) playbackErrorPlayWithoutAudio.setAttribute("aria-label", noAudioText);
 
   return showError;
 };

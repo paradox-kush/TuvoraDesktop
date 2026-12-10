@@ -42,11 +42,18 @@ internal fun mpvEndFileErrorMessage(errorCode: Int, logLine: String?): String {
 /**
  * The playback error a native end-of-file event carries, or null for any other event. An end after an audio
  * decoder/output error ("mpvEndFileAudioError", upstream 8246e4d6d) is marked with [AUDIO_DRM_ERROR_PREFIX] so the
- * player offers "Play anyway without audio"; upstream sent the event but never read it, so the error vanished.
+ * player offers "Play anyway without audio" — only when [offerPlayWithoutAudio] (AudioOnlyFallbackPolicy: a ClearKey
+ * source that is neither a single-use link nor IPTV); otherwise it is an ordinary playback error.
  */
-internal fun mpvEndFileEventError(type: String, errorCode: Int, logLine: String?): String? = when (type) {
+internal fun mpvEndFileEventError(
+    type: String,
+    errorCode: Int,
+    logLine: String?,
+    offerPlayWithoutAudio: Boolean = false,
+): String? = when (type) {
     "mpvEndFileError" -> mpvEndFileErrorMessage(errorCode, logLine)
-    "mpvEndFileAudioError" -> AUDIO_DRM_ERROR_PREFIX + mpvEndFileErrorMessage(errorCode, logLine)
+    "mpvEndFileAudioError" ->
+        (if (offerPlayWithoutAudio) AUDIO_DRM_ERROR_PREFIX else "") + mpvEndFileErrorMessage(errorCode, logLine)
     else -> null
 }
 

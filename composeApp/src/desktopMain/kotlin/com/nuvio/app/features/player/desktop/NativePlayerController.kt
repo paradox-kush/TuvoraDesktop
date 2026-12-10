@@ -7,6 +7,7 @@ import com.nuvio.app.core.contracts.PlaybackTrustHosts
 import com.nuvio.app.core.telemetry.api.PlaybackEngine
 import com.nuvio.app.core.telemetry.api.PlaybackSignal
 import com.nuvio.app.core.telemetry.api.TelemetryAccess
+import com.nuvio.app.features.player.AudioOnlyFallbackPolicy
 import com.nuvio.app.features.player.LivePlaybackStartupPolicy
 import com.nuvio.app.features.player.LiveSeekWindow
 import com.nuvio.app.features.player.MpvExternalAudio
@@ -212,11 +213,20 @@ internal class NativePlayerController(
         return object : NativePlayerEventSink {
             override fun onPlayerEvent(type: String, value: Double) {
                 val logLine = errorLog.logLine()
-                val errorMessage = mpvEndFileEventError(type, value.toInt(), logLine)?.also { message ->
+                // The bridges flag any error-level audio log line; only a ClearKey source's is an audio (DRM)
+                // failure, and only a re-openable, non-IPTV one offers "Play without audio" (AudioOnlyFallbackPolicy).
+                val audioErrorReported = type == "mpvEndFileAudioError"
+                val audioFailure = AudioOnlyFallbackPolicy.isAudioFailure(audioErrorReported, source.lavfOptions)
+                val offerPlayWithoutAudio = AudioOnlyFallbackPolicy.offerPlayWithoutAudio(
+                    audioErrorReported = audioErrorReported,
+                    clearKeyOptions = source.lavfOptions,
+                    singleUseLink = source.streamLavfOptions != null,
+                    iptvSource = source.iptvSource,
+                )
+                val errorMessage = mpvEndFileEventError(type, value.toInt(), logLine, offerPlayWithoutAudio)?.also { message ->
                     log.w { "mpv_error code=${value.toInt()} source=${source.sourceUrl.toPlaybackLogKey()} message=${message.replace('\n', ' ')}" }
                 }
                 // An audio-track failure is not a User-Agent rejection: never re-open it with another agent.
-                val audioFailure = type == "mpvEndFileAudioError"
                 SwingUtilities.invokeLater {
                     if (errorMessage != null) {
                         if (!releaseRequested && pendingSource === source &&
@@ -263,7 +273,7 @@ internal class NativePlayerController(
         val requestedHeaders = DesktopPlaybackUserAgent.openingHeaders(
             url = sourceUrl,
             headers = sourceHeaders,
-            iptvSource = !tlsVerify || streamLavfOptions != null,
+            iptvSource = isIptvSource(tlsVerify, streamLavfOptions),
             isPanelHost = PlaybackTrustHosts::isPanelHost,
         )
         val fallbackFromHostCache = DesktopPlaybackUserAgent.usesFallbackForHost(sourceUrl, requestedHeaders)
@@ -1452,6 +1462,8 @@ internal class NativePlayerController(
      */
     override fun playWithoutAudio() {
         val pending = pendingSource ?: return
+        // Never offered for one (AudioOnlyFallbackPolicy); a re-open would spend a single-use link.
+        if (pending.streamLavfOptions != null) return
         val positionMs = readState<Long?>(null) { current -> nativePositionMs(current) }
             ?.takeIf { it > 0L }
             ?: pending.initialPositionMs
@@ -1854,7 +1866,13 @@ private data class PendingSource(
     val audioUrl: String?,
     val disableAudio: Boolean = false,
     val onError: (String?) -> Unit,
-)
+) {
+    val iptvSource: Boolean get() = isIptvSource(tlsVerify, streamLavfOptions)
+}
+
+/** An IPTV panel source: opened unverified (PlaybackTlsPolicy.PermissivePanel) or as a single-use link. */
+private fun isIptvSource(tlsVerify: Boolean, streamLavfOptions: String?): Boolean =
+    !tlsVerify || streamLavfOptions != null
 
 private fun Map<String, String>.toHeaderLines(): List<String> =
     entries.mapNotNull { (key, value) ->
@@ -1880,6 +1898,7 @@ private fun String.toPlayerControlsAction(): PlayerControlsAction? =
         "back" -> PlayerControlsAction.Back
         "retryPlayback" -> PlayerControlsAction.RetryPlayback
         "sendReport" -> PlayerControlsAction.SendReport
+        "playWithoutAudio" -> PlayerControlsAction.PlayWithoutAudio
         "toggleFullscreen" -> PlayerControlsAction.ToggleFullscreen
         "toggle" -> PlayerControlsAction.TogglePlayback
         "keyboardToggle" -> PlayerControlsAction.KeyboardTogglePlayback
@@ -2002,6 +2021,8 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRe
         appendJsonField("playbackErrorRetryLabel", playbackErrorRetryLabel)
         append(',')
         appendJsonField("playbackErrorReportLabel", playbackErrorReportLabel)
+        append(',')
+        appendJsonField("playbackErrorPlayWithoutAudioLabel", playbackErrorPlayWithoutAudioLabel)
         append(',')
         appendJsonField("sourcesPanelTitle", sourcesPanelTitle)
         append(',')

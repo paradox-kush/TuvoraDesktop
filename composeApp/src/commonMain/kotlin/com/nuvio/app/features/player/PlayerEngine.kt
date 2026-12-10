@@ -160,6 +160,8 @@ enum class PlayerControlsAction {
     RetryPlayback,
     /** The native error panel's "Send report" (Telemetry v2). The panel shows the outcome in its own button label. */
     SendReport,
+    /** The native error panel's "Play anyway without audio" (AudioOnlyFallbackPolicy; upstream 8246e4d6d). */
+    PlayWithoutAudio,
 }
 
 data class PlayerControlSubtitleFont(
@@ -232,6 +234,8 @@ data class PlayerControlsState(
     val playbackErrorRetryLabel: String = "",
     /** Empty = no "Send report" in the error panel; after a press it carries the outcome text. */
     val playbackErrorReportLabel: String = "",
+    /** Empty = the error panel offers no "Play anyway without audio" (AudioOnlyFallbackPolicy). */
+    val playbackErrorPlayWithoutAudioLabel: String = "",
     val sourcesPanelTitle: String = "Sources",
     val episodesPanelTitle: String = "Episodes",
     val streamsPanelTitle: String = "Streams",

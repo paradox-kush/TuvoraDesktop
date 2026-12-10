@@ -395,6 +395,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         playbackErrorReportLabel = if (errorMessage == null) "" else {
             nativeErrorReportLabel?.takeIf { nativeErrorReportFor == errorMessage } ?: stringResource(Res.string.report_send)
         },
+        playbackErrorPlayWithoutAudioLabel = if (errorMessage != null && audioOnlyFallbackAvailable) {
+            stringResource(Res.string.compose_player_play_without_audio)
+        } else {
+            ""
+        },
         sourcesPanelTitle = stringResource(Res.string.compose_player_panel_sources),
         episodesPanelTitle = stringResource(Res.string.compose_player_panel_episodes),
         streamsPanelTitle = stringResource(Res.string.compose_player_panel_streams),
@@ -1293,6 +1298,7 @@ internal fun PlayerScreenRuntime.handlePlayerControlsAction(action: PlayerContro
         PlayerControlsAction.Back -> requestBack()
         PlayerControlsAction.RetryPlayback -> retryAfterPlaybackError()
         PlayerControlsAction.SendReport -> sendReportFromNativeErrorPanel()
+        PlayerControlsAction.PlayWithoutAudio -> playWithoutAudioAfterError()
         // The regular player keeps the desktop control's existing whole-window fullscreen
         // fallback. Surfaces with their own layout fullscreen (Live TV) may consume this action.
         PlayerControlsAction.ToggleFullscreen -> return false
@@ -2414,11 +2420,7 @@ private fun BoxScope.RenderPlaybackOverlays(
             onExitStillWatching = { exitFromStillWatching() },
             errorMessage = errorMessage,
             onPlayWithoutAudio = if (audioOnlyFallbackAvailable) {
-                {
-                    playerController?.playWithoutAudio()
-                    errorMessage = null
-                    audioOnlyFallbackAvailable = false
-                }
+                { playWithoutAudioAfterError() }
             } else {
                 null
             },
@@ -2714,6 +2716,14 @@ internal fun PlayerScreenRuntime.sendReportFromNativeErrorPanel() {
 }
 
 /** Retry on the error modal / native error panel: a failed VOD start, or an exhausted live reconnect. */
+/** "Play anyway without audio" from the error (Compose modal or Desktop's native panel): re-open video-only. */
+internal fun PlayerScreenRuntime.playWithoutAudioAfterError() {
+    if (!audioOnlyFallbackAvailable) return
+    playerController?.playWithoutAudio()
+    errorMessage = null
+    audioOnlyFallbackAvailable = false
+}
+
 internal fun PlayerScreenRuntime.retryAfterPlaybackError() {
     if (torrentErrorFailed) {
         // The viewer's Retry gets a fresh automatic-restart budget (B296).
