@@ -674,7 +674,7 @@ private fun SportsFixturesPage(
             verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s10),
         ) {
             items(
-                items = page.fixtures,
+                items = page.fixtures.distinctBy { it.id ?: "${it.leagueId}/${it.event}/${it.ts}" }, // B288: unique Lazy keys
                 key = { it.id ?: "${it.leagueId}/${it.event}/${it.ts}" },
             ) { fixture ->
                 MatchCard(
@@ -751,7 +751,7 @@ private fun BrowseCategories(state: RadarUiState, onSelect: (RadarCategory) -> U
         )
         Spacer(Modifier.height(NuvioTokens.Space.s8))
         LazyColumn(contentPadding = PaddingValues(bottom = nuvioSafeBottomPadding(NuvioTokens.Space.s24))) {
-            items(state.catalog.categories, key = { it.name }) { category ->
+            items(state.catalog.categories.distinctBy { it.name }, key = { it.name }) { category ->
                 CategoryRowItem(
                     category = category,
                     followedCount = category.leagues.count { it.id in state.followedLeagueIds },
@@ -787,7 +787,7 @@ private fun BrowseTwoPane(
         BrowseHeader("Follow your sports", onBack)
         Row(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.width(320.dp), contentPadding = PaddingValues(bottom = nuvioSafeBottomPadding(NuvioTokens.Space.s24))) {
-                items(state.catalog.categories, key = { it.name }) { category ->
+                items(state.catalog.categories.distinctBy { it.name }, key = { it.name }) { category ->
                     CategoryRowItem(
                         category = category,
                         followedCount = category.leagues.count { it.id in state.followedLeagueIds },
@@ -811,7 +811,7 @@ private fun LeagueToggleList(
     onOpenLeague: (RadarLeague) -> Unit,
 ) {
     LazyColumn(contentPadding = PaddingValues(bottom = nuvioSafeBottomPadding(NuvioTokens.Space.s24))) {
-        items(category.leagues, key = { it.id }) { league ->
+        items(category.leagues.distinctBy { it.id }, key = { it.id }) { league ->
             // Upstream's toggle row (catalog C3). Tap the row = go INSIDE the league (discovery); the switch follows.
             SettingsSwitchRow(
                 title = league.name,
@@ -1951,7 +1951,7 @@ private fun LazyListScope.channelMatchItems(
     onPlayChannel: (String) -> Unit,
     onPlayReplay: (SportsReplay) -> Unit,
 ) {
-    items(matches, key = { it.channel.contentId }) { match ->
+    items(matches.distinctBy { it.channel.contentId }, key = { it.channel.contentId }) { match ->
         // Started/finished + archived channel -> catch-up Replay of the programme.
         val replay = if (fixtureStarted) RadarChannelMatcher.replayFor(match, fixture) else null
         ChannelMatchRow(
@@ -2078,7 +2078,7 @@ private fun SportsSearchResults(
         LazyColumn(contentPadding = PaddingValues(bottom = nuvioSafeBottomPadding(NuvioTokens.Space.s24))) {
             if (sportMatches.isNotEmpty()) {
                 item(key = "search-sports") { SectionTitle("Sports") }
-                items(sportMatches, key = { "sport-${it.name}" }) { category ->
+                items(sportMatches.distinctBy { it.name }, key = { "sport-${it.name}" }) { category ->
                     Row(
                         Modifier.fillMaxWidth()
                             .clickable { onOpenCategory(category) }
@@ -2101,7 +2101,7 @@ private fun SportsSearchResults(
             }
             if (mergedLeagues.isNotEmpty()) {
                 item(key = "search-leagues") { SectionTitle("Leagues") }
-                items(mergedLeagues, key = { "league-${it.id}" }) { league ->
+                items(mergedLeagues.distinctBy { it.id }, key = { "league-${it.id}" }) { league ->
                     SearchFollowRow(
                         badge = league.badge,
                         title = league.name,
@@ -2113,7 +2113,7 @@ private fun SportsSearchResults(
             }
             if (teams.isNotEmpty()) {
                 item(key = "search-teams") { SectionTitle("Teams") }
-                items(teams, key = { "team-${it.id}" }) { team ->
+                items(teams.distinctBy { it.id }, key = { "team-${it.id}" }) { team ->
                     SearchFollowRow(
                         badge = team.badge,
                         title = team.name,
