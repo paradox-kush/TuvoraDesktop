@@ -1307,7 +1307,8 @@ private fun ScoreSpoilerChips(state: RadarUiState, modifier: Modifier = Modifier
             label = alerts.label,
             selected = alerts.selected,
             enabled = alerts.enabled,
-            onClick = com.nuvio.app.features.radar.alerts.SportsAlerts::toggleEnabled,
+            onClick = if (alerts.opensSignIn) com.nuvio.app.features.radar.alerts.SportsAlerts::requestSignIn
+            else com.nuvio.app.features.radar.alerts.SportsAlerts::toggleEnabled,
             modifier = Modifier.desktopChipKeys(count - 1, requesters),
         )
     }
