@@ -4,7 +4,9 @@ import androidx.compose.runtime.IntState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
+import com.nuvio.app.core.build.AppVersionConfig
 import com.nuvio.app.features.trailer.TrailerExtractionPlatform
+import com.nuvio.app.features.trailer.TrailerRequestHeaders
 import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Pointer
@@ -137,7 +139,9 @@ internal class NativeMpvSurfacePlayer(
         option("cache", "yes")
         option("demuxer-max-bytes", "64MiB")
         option("demuxer-readahead-secs", "2")
-        TrailerExtractionPlatform.defaultHeaders["user-agent"]?.let { option("user-agent", it) }
+        // Trailer requests name the app (Tuvora/<version>); a trailer from an IPTV host keeps the agent it sent before.
+        (TrailerRequestHeaders.forSource(videoUrl, audioUrl, AppVersionConfig.VERSION_NAME)["User-Agent"]
+            ?: TrailerExtractionPlatform.defaultHeaders["user-agent"])?.let { option("user-agent", it) }
         if (startPositionMillis > 0L) {
             option("start", "%d.%03d".format(startPositionMillis / 1_000L, startPositionMillis % 1_000L))
         }
