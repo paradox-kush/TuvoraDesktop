@@ -139,7 +139,7 @@ internal class NativeMpvSurfacePlayer(
         option("cache", "yes")
         option("demuxer-max-bytes", "64MiB")
         option("demuxer-readahead-secs", "2")
-        // Trailer requests name the app (Tuvora/<version>); a trailer from an IPTV host keeps the agent it sent before.
+        // Trailer requests name the app (Tuvora/<version>); YouTube media and an IPTV host keep the agent they sent before.
         (TrailerRequestHeaders.forSource(videoUrl, audioUrl, AppVersionConfig.VERSION_NAME)["User-Agent"]
             ?: TrailerExtractionPlatform.defaultHeaders["user-agent"])?.let { option("user-agent", it) }
         if (startPositionMillis > 0L) {

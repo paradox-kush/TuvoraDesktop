@@ -67,7 +67,7 @@ actual fun HeroTrailerPlayerSurface(
     val dataSourceFactory = remember(context, sourceUrl, sourceAudioUrl) {
         PlatformPlaybackDataSourceFactory.create(
             context = context,
-            // Trailer requests name the app (Tuvora/<version>), never to an IPTV host: TrailerRequestHeaders.
+            // Trailer requests name the app (Tuvora/<version>), never to an IPTV host or YouTube media: TrailerRequestHeaders.
             defaultRequestHeaders = TrailerRequestHeaders.forSource(sourceUrl, sourceAudioUrl, AppVersionConfig.VERSION_NAME),
             defaultResponseHeaders = emptyMap(),
             useYoutubeChunkedPlayback = true,
