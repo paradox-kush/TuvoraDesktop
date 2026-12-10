@@ -58,7 +58,7 @@ object SyncDeviceReporter {
                 SupabaseProvider.client.postgrest.rpc(
                     "report_device",
                     reportDeviceArguments(
-                        clientId = clientId,
+                        clientId = claim.clientId,
                         deviceName = syncDeviceName(),
                         platform = syncDevicePlatform(),
                         appVersion = AppVersionPolicy.displayVersionName,
