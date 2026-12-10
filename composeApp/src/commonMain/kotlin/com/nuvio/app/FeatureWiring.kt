@@ -125,6 +125,8 @@ fun registerFeatureContributions() {
     SportsAlerts.installWatch(gameWatch)
     SportsAlertsHostAccess.register(SportsAlertBannerHostImpl)
     SportsAlertsSettingsSectionAccess.register(SportsAlertsSettingsSectionImpl)
+    // Settings › Account › Signed-in devices (list_my_sessions / revoke_my_session).
+    com.nuvio.app.core.contracts.SignedInDevicesSectionAccess.register(com.nuvio.app.features.devices.api.SignedInDevicesFeature.settingsSection)
     // Tuvora Assistant (Desktop side panel; null where this repo does not ship it). App facts go in as plain ports.
     com.nuvio.app.features.assistant.api.createPlatformAssistant(
         activeProfile = AssistantWiring.activeProfile,
