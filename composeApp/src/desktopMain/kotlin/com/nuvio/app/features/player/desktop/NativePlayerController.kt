@@ -73,6 +73,7 @@ internal typealias NativePlayerCreate = (
     NativePlayerHostTarget,
     String,
     Array<String>,
+    String,
     Boolean,
     Long,
     String,
@@ -82,7 +83,7 @@ internal typealias NativePlayerCreate = (
     NativePlayerEventSink,
 ) -> Long
 
-internal val defaultNativePlayerCreate: NativePlayerCreate = { target, source, headers, playWhenReady, positionMs,
+internal val defaultNativePlayerCreate: NativePlayerCreate = { target, source, headers, lavfOptions, playWhenReady, positionMs,
                                                  controlsPageUrl, decoderPriority, rtxVsr, rtxHdr, sink ->
     NativePlayerBridge.ensureLoaded()
     NativePlayerBridge.create(
@@ -94,6 +95,7 @@ internal val defaultNativePlayerCreate: NativePlayerCreate = { target, source, h
         needsBoundedChild = target.needsBoundedChild,
         sourceUrl = source,
         headerLines = headers,
+        lavfOptions = lavfOptions,
         playWhenReady = playWhenReady,
         initialPositionMs = positionMs,
         controlsPageUrl = controlsPageUrl,
@@ -112,6 +114,10 @@ internal class NativePlayerController(
     // still needed the native library — all 23 teardown tests failed after upstream added nativeSeekTo.
     private val nativeDispose: (Long) -> Unit = { handle -> NativePlayerBridge.dispose(handle) },
     private val nativeSeekTo: (Long, Long) -> Unit = { handle, positionMs -> NativePlayerBridge.seekTo(handle, positionMs) },
+    // Upstream 8246e4d6d's "play without audio": lambdas (see nativeSeekTo), so a test controller with a fake handle
+    // never reaches the native library.
+    private val nativeDisableAudio: (Long) -> Unit = { handle -> NativePlayerBridge.selectAudioTrack(handle, -1) },
+    private val nativePositionMs: (Long) -> Long = { handle -> NativePlayerBridge.positionMs(handle) },
     // Read at create time. A direct `NativePlayerBridge.controlsPageUrl` initialises the bridge (native
     // library load) inside the create worker, so injected-fake tests never reached nativeCreate.
     private val controlsPageUrl: () -> String = { NativePlayerBridge.controlsPageUrl },
@@ -206,17 +212,15 @@ internal class NativePlayerController(
         return object : NativePlayerEventSink {
             override fun onPlayerEvent(type: String, value: Double) {
                 val logLine = errorLog.logLine()
-                val errorMessage = if (type == "mpvEndFileError") {
-                    mpvEndFileErrorMessage(value.toInt(), logLine).also { message ->
-                        log.w { "mpv_error code=${value.toInt()} source=${source.sourceUrl.toPlaybackLogKey()} message=${message.replace('\n', ' ')}" }
-                    }
-                } else {
-                    null
+                val errorMessage = mpvEndFileEventError(type, value.toInt(), logLine)?.also { message ->
+                    log.w { "mpv_error code=${value.toInt()} source=${source.sourceUrl.toPlaybackLogKey()} message=${message.replace('\n', ' ')}" }
                 }
+                // An audio-track failure is not a User-Agent rejection: never re-open it with another agent.
+                val audioFailure = type == "mpvEndFileAudioError"
                 SwingUtilities.invokeLater {
                     if (errorMessage != null) {
                         if (!releaseRequested && pendingSource === source &&
-                            !retryWithOtherUserAgent(source, mpvHttpStatusCode(logLine))
+                            (audioFailure || !retryWithOtherUserAgent(source, mpvHttpStatusCode(logLine)))
                         ) {
                             source.onError(errorMessage)
                         }
@@ -240,6 +244,8 @@ internal class NativePlayerController(
     fun attach(
         sourceUrl: String,
         sourceHeaders: Map<String, String>,
+        // libmpv `demuxer-lavf-o` value (ClearKey keys), empty for clear streams.
+        lavfOptions: String = "",
         playWhenReady: Boolean,
         initialPositionMs: Long,
         decoderPriority: Int,
@@ -251,6 +257,7 @@ internal class NativePlayerController(
         nvidiaRtxHdrEnabled: Boolean = false,
         // A split source's separate audio (a YouTube trailer's adaptive audio); null = the source carries its own.
         sourceAudioUrl: String? = null,
+        disableAudio: Boolean = false,
         onError: (String?) -> Unit,
     ) {
         val requestedHeaders = DesktopPlaybackUserAgent.openingHeaders(
@@ -270,6 +277,7 @@ internal class NativePlayerController(
             PendingSource(
                 sourceUrl = sourceUrl,
                 headerLines = sentHeaders.toHeaderLines(),
+                lavfOptions = lavfOptions,
                 requestedHeaders = requestedHeaders,
                 fallbackFromHostCache = fallbackFromHostCache,
                 userAgentRetried = false,
@@ -281,6 +289,7 @@ internal class NativePlayerController(
                 streamLavfOptions = streamLavfOptions,
                 nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
                 audioUrl = sourceAudioUrl,
+                disableAudio = disableAudio,
                 onError = onError,
             )
         )
@@ -496,6 +505,7 @@ internal class NativePlayerController(
                         hostTarget,
                         resolvedSource,
                         pending.headerLines.toTypedArray(),
+                        pending.lavfOptions,
                         pending.playWhenReady,
                         pending.initialPositionMs,
                         controlsPageUrl(),
@@ -508,6 +518,9 @@ internal class NativePlayerController(
                     val accepted = synchronized(lifecycleLock) {
                         if (!releaseRequested && terminalReleaseFailure == null && pendingSource === pending) {
                             handle = created
+                            if (pending.disableAudio) {
+                                runCatching { nativeDisableAudio(created) }
+                            }
                             true
                         } else {
                             false
@@ -1415,6 +1428,7 @@ internal class NativePlayerController(
         attach(
             sourceUrl = pending.sourceUrl,
             sourceHeaders = pending.requestedHeaders,
+            lavfOptions = pending.lavfOptions,
             playWhenReady = true,
             initialPositionMs = 0L,
             decoderPriority = pending.decoderPriority,
@@ -1425,6 +1439,34 @@ internal class NativePlayerController(
             streamLavfOptions = pending.streamLavfOptions,
             nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
             sourceAudioUrl = pending.audioUrl,
+            disableAudio = pending.disableAudio,
+            onError = pending.onError,
+        )
+    }
+
+    /**
+     * Upstream 8246e4d6d: the audio track failed to initialise (audio DRM), so re-open the same source
+     * video-only from where it stopped. Fork: it opens exactly as before (requested headers through
+     * [DesktopPlaybackUserAgent.openingHeaders], panel TLS, a single-use link's reconnect options), and the
+     * position comes through [readState], never a bare bridge read.
+     */
+    override fun playWithoutAudio() {
+        val pending = pendingSource ?: return
+        val positionMs = readState<Long?>(null) { current -> nativePositionMs(current) }
+            ?.takeIf { it > 0L }
+            ?: pending.initialPositionMs
+        attach(
+            sourceUrl = pending.sourceUrl,
+            sourceHeaders = pending.requestedHeaders,
+            lavfOptions = pending.lavfOptions,
+            playWhenReady = pending.playWhenReady,
+            initialPositionMs = positionMs.coerceAtLeast(0L),
+            decoderPriority = pending.decoderPriority,
+            nvidiaRtxSuperResolutionEnabled = pending.nvidiaRtxSuperResolutionEnabled,
+            tlsVerify = pending.tlsVerify,
+            streamLavfOptions = pending.streamLavfOptions,
+            nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
+            disableAudio = true,
             onError = pending.onError,
         )
     }
@@ -1434,6 +1476,7 @@ internal class NativePlayerController(
         attach(
             sourceUrl = pending.sourceUrl,
             sourceHeaders = pending.requestedHeaders,
+            lavfOptions = pending.lavfOptions,
             playWhenReady = pending.playWhenReady,
             initialPositionMs = pending.initialPositionMs,
             decoderPriority = pending.decoderPriority,
@@ -1444,6 +1487,8 @@ internal class NativePlayerController(
             streamLavfOptions = pending.streamLavfOptions,
             nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
             sourceAudioUrl = pending.audioUrl,
+            // A video-only player stays video-only on retry (its audio already failed to initialise).
+            disableAudio = pending.disableAudio,
             onError = pending.onError,
         )
     }
@@ -1798,6 +1843,7 @@ private data class PendingSource(
     val requestedHeaders: Map<String, String>,
     val fallbackFromHostCache: Boolean,
     val userAgentRetried: Boolean,
+    val lavfOptions: String,
     val playWhenReady: Boolean,
     val initialPositionMs: Long,
     val decoderPriority: Int,
@@ -1806,6 +1852,7 @@ private data class PendingSource(
     val streamLavfOptions: String?,
     val nvidiaRtxHdrEnabled: Boolean,
     val audioUrl: String?,
+    val disableAudio: Boolean = false,
     val onError: (String?) -> Unit,
 )
 
@@ -2026,7 +2073,7 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRe
         append(',')
         appendJsonField("noneLabel", noneLabel)
         append(',')
-        appendJsonField("fetchSubtitlesLabel", fetchSubtitlesLabel)
+        appendJsonField("noSubtitlesLabel", noSubtitlesLabel)
         append(',')
         appendJsonField("subtitleDelayLabel", subtitleDelayLabel)
         append(',')
@@ -2204,6 +2251,8 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRe
         appendJsonField("nextEpisodeActionLabel", nextEpisodeActionLabel)
         append(',')
         appendJsonField("nextEpisodePlayable", nextEpisodePlayable)
+        append(',')
+        appendJsonField("nextEpisodeExitLabel", nextEpisodeExitLabel)
         append(',')
         appendJsonField("showSubmitIntro", showSubmitIntro)
         append(',')

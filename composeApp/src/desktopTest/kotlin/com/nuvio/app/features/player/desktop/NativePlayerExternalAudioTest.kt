@@ -23,7 +23,7 @@ class NativePlayerExternalAudioTest {
         val created = Semaphore(0)
         val controller = NativePlayerController(
             host = NativePlayerHost(),
-            nativeCreate = { _, source, _, _, _, _, _, _, _, _ ->
+            nativeCreate = { _, source, _, _, _, _, _, _, _, _, _ ->
                 events += "create:$source"
                 created.release()
                 41L
@@ -63,7 +63,7 @@ class NativePlayerExternalAudioTest {
         val created = Semaphore(0)
         val controller = NativePlayerController(
             host = NativePlayerHost(),
-            nativeCreate = { _, source, _, _, _, _, _, _, _, _ ->
+            nativeCreate = { _, source, _, _, _, _, _, _, _, _, _ ->
                 events += "create:$source"
                 created.release()
                 41L

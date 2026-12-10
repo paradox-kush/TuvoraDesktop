@@ -45,7 +45,13 @@ internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
         )
         val shouldPreloadByEnd = playbackSnapshot.durationMs > 0L &&
             (playbackSnapshot.durationMs - playbackSnapshot.positionMs) <= preloadLeadMs
-        if (shouldPreloadByCard || shouldPreloadByEnd) {
+        val postCreditsSkipStartMs = PlayerNextEpisodeRules.postCreditsSkipStartMs(
+            skipIntervals = skipIntervals,
+            durationMs = playbackSnapshot.durationMs,
+        )
+        val shouldPreloadByPostCreditsSkip = postCreditsSkipStartMs != null &&
+            playbackSnapshot.positionMs + preloadLeadMs >= postCreditsSkipStartMs
+        if (shouldPreloadByCard || shouldPreloadByEnd || shouldPreloadByPostCreditsSkip) {
             preloadNextEpisodeSources()
         }
     }
@@ -347,6 +353,8 @@ internal fun PlayerScreenRuntime.preloadNextEpisodeSources() {
     val type = contentType ?: return
     // Offline: preloading streams is a network search; retry once connectivity returns.
     if (isNetworkOffline()) return
+    // Fork: an IPTV episode is never resolved ahead of time (no pre-minted single-use link).
+    if (!NextEpisodePreloadPolicy.mayPreload(nextEp.videoId, parentMetaId)) return
 
     nextEpisodePreloadTriggered = true
     nextEpisodePreloadJob?.cancel()

@@ -18,18 +18,23 @@ import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.rpc
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -72,7 +77,7 @@ object AddonRepository {
 
     private var initialized = false
     private var currentProfileId: Int = 1
-    private val activeRefreshJobs = mutableMapOf<String, Job>()
+    private val activeRefreshJobs = AddonRefreshJobs()
     private val pushJobsByProfile = mutableMapOf<Int, Job>()
 
     // UX71: the AddonSyncMerge baseline of the current profile, and whether a push/retry is on its way.
@@ -125,8 +130,7 @@ object AddonRepository {
     }
 
     fun onDeviceSourcesChanged() {
-        activeRefreshJobs.values.toList().forEach { it.cancel() }
-        activeRefreshJobs.clear()
+        activeRefreshJobs.cancelAll()
         _uiState.update { it.copy(availabilityRevision = it.availabilityRevision + 1, addons = it.addons.map { a -> a.copy(isRefreshing = false) }) }
         _uiState.value.addons.filter { it.availableOnDevice && it.manifest == null && !it.isRefreshing }.forEach { refreshAddon(it.manifestUrl) }
     }
@@ -166,7 +170,7 @@ object AddonRepository {
     fun onProfileChanged(profileId: Int) {
         val effectiveProfileId = resolveEffectiveProfileId(profileId)
         if (effectiveProfileId == currentProfileId && initialized) return
-        cancelActiveRefreshes()
+        activeRefreshJobs.cancelAll()
         currentProfileId = effectiveProfileId
         initialized = false
         _uiState.value = AddonsUiState()
@@ -174,7 +178,7 @@ object AddonRepository {
     }
 
     fun clearLocalState() {
-        cancelActiveRefreshes()
+        activeRefreshJobs.cancelAll()
         pushJobsByProfile.values.forEach(Job::cancel)
         pushJobsByProfile.clear()
         currentProfileId = 1
@@ -384,8 +388,8 @@ object AddonRepository {
         pushToServer()
     }
 
-    fun moveAddon(fromIndex: Int, toIndex: Int) {
-        if (isUsingPrimaryAddonsFromSecondaryProfile()) return
+    fun moveAddon(fromIndex: Int, toIndex: Int): Boolean {
+        if (isUsingPrimaryAddonsFromSecondaryProfile()) return false
         var changed = false
         _uiState.update { current ->
             val addons = current.addons
@@ -403,9 +407,10 @@ object AddonRepository {
             changed = true
             current.copy(addons = reordered)
         }
-        if (!changed) return
+        if (!changed) return false
         persist()
         pushToServer()
+        return true
     }
 
     fun setAddonEnabled(manifestUrl: String, enabled: Boolean) {
@@ -454,65 +459,62 @@ object AddonRepository {
         forceRefresh: Boolean = false,
     ) {
         if (!com.nuvio.app.core.sources.DeviceSources.allowsAddon(manifestUrl)) return
-        val existingJob = activeRefreshJobs[manifestUrl]
-        if (existingJob?.isActive == true) return
+        // Upstream ae47854b4: one refresh per URL, started lazily and owned by AddonRefreshJobs so a
+        // profile change cancels it safely. Fork: build-gated manifest + the bounded retry ladder.
+        val refreshJob = scope.launch(start = CoroutineStart.LAZY) {
+            val context = currentCoroutineContext()
+            val job = context.job
+            markRefreshing(manifestUrl, job)
+            suspend fun fetchManifest(force: Boolean) = runCatching {
+                val payload = fetchAddonResponseText(
+                    url = manifestUrl,
+                    forceRefresh = force,
+                )
+                AddonManifestParser.parse(
+                    manifestUrl = manifestUrl,
+                    payload = payload,
+                ).let { AddonSourcePolicy.manifestForBuild(it, AppFeaturePolicy.addonStreamSourcesEnabled) }
+            }
+            // A failed manifest used to stay failed until the app restarted (Home showed only
+            // Continue Watching). Retry on a short bounded ladder while still "refreshing".
+            var result = fetchManifest(forceRefresh)
+            var retries = 0
+            while (result.isFailure) {
+                context.ensureActive()
+                val wait = AddonLoadRetryPolicy.delayBeforeRetry(retries++) ?: break
+                delay(wait)
+                result = fetchManifest(force = true)
+            }
 
-        markRefreshing(manifestUrl)
-        var refreshJob: Job? = null
-        refreshJob = scope.launch {
-            try {
-                suspend fun fetchManifest(force: Boolean) = runCatching {
-                    val payload = fetchAddonResponseText(
-                        url = manifestUrl,
-                        forceRefresh = force,
-                    )
-                    AddonManifestParser.parse(
-                        manifestUrl = manifestUrl,
-                        payload = payload,
-                    ).let { AddonSourcePolicy.manifestForBuild(it, AppFeaturePolicy.addonStreamSourcesEnabled) }
-                }
-                // A failed manifest used to stay failed until the app restarted (Home showed only
-                // Continue Watching). Retry on a short bounded ladder while still "refreshing".
-                var result = fetchManifest(forceRefresh)
-                var retries = 0
-                while (result.isFailure) {
-                    val wait = AddonLoadRetryPolicy.delayBeforeRetry(retries++) ?: break
-                    delay(wait)
-                    result = fetchManifest(force = true)
-                }
-
-                _uiState.update { current ->
-                    current.copy(
-                        addons = current.addons.map { addon ->
-                            if (addon.manifestUrl != manifestUrl) {
-                                addon
-                            } else {
-                                result.fold(
-                                    onSuccess = { manifest ->
-                                        addon.copy(
-                                            manifest = manifest,
-                                            isRefreshing = false,
-                                            errorMessage = null,
-                                        )
-                                    },
-                                    onFailure = { error ->
-                                        addon.copy(
-                                            isRefreshing = false,
-                                            errorMessage = error.message ?: getString(Res.string.addon_load_manifest_failed),
-                                        )
-                                    },
-                                )
-                            }
-                        },
-                    )
-                }
-            } finally {
-                if (activeRefreshJobs[manifestUrl] === refreshJob) {
-                    activeRefreshJobs.remove(manifestUrl)
-                }
+            context.ensureActive()
+            _uiState.update { current ->
+                if (!activeRefreshJobs.isCurrent(manifestUrl, job)) return@update current
+                current.copy(
+                    addons = current.addons.map { addon ->
+                        if (addon.manifestUrl != manifestUrl) {
+                            addon
+                        } else {
+                            result.fold(
+                                onSuccess = { manifest ->
+                                    addon.copy(
+                                        manifest = manifest,
+                                        isRefreshing = false,
+                                        errorMessage = null,
+                                    )
+                                },
+                                onFailure = { error ->
+                                    addon.copy(
+                                        isRefreshing = false,
+                                        errorMessage = error.message ?: getString(Res.string.addon_load_manifest_failed),
+                                    )
+                                },
+                            )
+                        }
+                    },
+                )
             }
         }
-        activeRefreshJobs[manifestUrl] = refreshJob
+        activeRefreshJobs.start(manifestUrl, refreshJob)
     }
 
     private fun pushToServer() {
@@ -575,8 +577,9 @@ object AddonRepository {
         log.d { "pushToServer() — success" }
     }
 
-    private fun markRefreshing(manifestUrl: String) {
+    private fun markRefreshing(manifestUrl: String, job: Job) {
         _uiState.update { current ->
+            if (!activeRefreshJobs.isCurrent(manifestUrl, job)) return@update current
             current.copy(
                 addons = current.addons.map { addon ->
                     if (addon.manifestUrl == manifestUrl) {
@@ -608,11 +611,6 @@ object AddonRepository {
         AddonStorage.loadAddonEnabledStates(currentProfileId)
             .mapKeys { (url, _) -> ensureManifestSuffix(url) }
 
-    private fun cancelActiveRefreshes() {
-        activeRefreshJobs.values.forEach(Job::cancel)
-        activeRefreshJobs.clear()
-    }
-
     private fun resolveEffectiveProfileId(profileId: Int): Int {
         val active = ProfileRepository.state.value.activeProfile
         return if (AddonManagementPolicy.isReadOnly(active?.profileIndex, active?.usesPrimaryAddons == true)) 1 else profileId
@@ -621,6 +619,32 @@ object AddonRepository {
     private fun isUsingPrimaryAddonsFromSecondaryProfile(): Boolean {
         val active = ProfileRepository.state.value.activeProfile
         return AddonManagementPolicy.isReadOnly(active?.profileIndex, active?.usesPrimaryAddons == true)
+    }
+}
+
+internal class AddonRefreshJobs {
+    private val active = MutableStateFlow<Map<String, Job>>(emptyMap())
+
+    fun start(manifestUrl: String, job: Job) {
+        val previous = active.getAndUpdate { jobs ->
+            if (manifestUrl in jobs) jobs else jobs + (manifestUrl to job)
+        }
+        if (manifestUrl in previous) {
+            job.cancel()
+            return
+        }
+
+        job.invokeOnCompletion {
+            active.update { jobs -> if (jobs[manifestUrl] === job) jobs - manifestUrl else jobs }
+        }
+        job.start()
+    }
+
+    fun isCurrent(manifestUrl: String, job: Job): Boolean = active.value[manifestUrl] === job
+
+    fun cancelAll() {
+        val previous = active.getAndUpdate { emptyMap() }
+        previous.values.forEach(Job::cancel)
     }
 }
 

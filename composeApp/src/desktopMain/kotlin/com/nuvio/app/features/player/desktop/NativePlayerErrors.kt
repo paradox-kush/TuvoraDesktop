@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player.desktop
 
+import com.nuvio.app.features.player.AUDIO_DRM_ERROR_PREFIX
 import com.nuvio.app.features.player.httpStatusExplanationText
 import com.nuvio.app.features.player.mpvErrorMessage
 import com.nuvio.app.features.player.mpvHttpStatusCode
@@ -36,6 +37,17 @@ internal fun mpvEndFileErrorMessage(errorCode: Int, logLine: String?): String {
             )
         }
     }.getOrElse { "Playback failed (mpv error $errorCode)." }
+}
+
+/**
+ * The playback error a native end-of-file event carries, or null for any other event. An end after an audio
+ * decoder/output error ("mpvEndFileAudioError", upstream 8246e4d6d) is marked with [AUDIO_DRM_ERROR_PREFIX] so the
+ * player offers "Play anyway without audio"; upstream sent the event but never read it, so the error vanished.
+ */
+internal fun mpvEndFileEventError(type: String, errorCode: Int, logLine: String?): String? = when (type) {
+    "mpvEndFileError" -> mpvEndFileErrorMessage(errorCode, logLine)
+    "mpvEndFileAudioError" -> AUDIO_DRM_ERROR_PREFIX + mpvEndFileErrorMessage(errorCode, logLine)
+    else -> null
 }
 
 private const val MPV_LOG_LEVEL_WARN = 30

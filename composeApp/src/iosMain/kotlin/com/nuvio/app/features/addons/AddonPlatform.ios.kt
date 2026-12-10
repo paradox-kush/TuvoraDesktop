@@ -1,9 +1,11 @@
 package com.nuvio.app.features.addons
 
+import com.nuvio.app.core.build.AppVersionConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.darwin.Darwin
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.accept
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -118,6 +120,22 @@ private val addonHttpClient = HttpClient(Darwin) {
         socketTimeoutMillis = 60_000
     }
     expectSuccess = false
+    // Upstream 594aaf5bd names the app on every add-on request (Ktor otherwise sends `ktor-client`; add-ons use the
+    // app identity to pick stream variants). Fork (sync 18 owner decision, AppUserAgentPolicy): it says Tuvora, and
+    // an IPTV panel's request keeps exactly the agent it had before the sync.
+    install(AppUserAgentPlugin)
+}
+
+private val AppUserAgentPlugin = io.ktor.client.plugins.api.createClientPlugin("TuvoraAppUserAgent") {
+    onRequest { request, _ ->
+        val nameApp = AppUserAgentPolicy.shouldNameApp(
+            existingUserAgent = request.headers[HttpHeaders.UserAgent],
+            host = request.url.host,
+            encodedPath = request.url.encodedPath,
+            isPanelHost = com.nuvio.app.core.contracts.PlaybackTrustHosts::isPanelHost,
+        )
+        if (nameApp) request.headers[HttpHeaders.UserAgent] = AppUserAgentPolicy.appUserAgent(AppVersionConfig.VERSION_NAME)
+    }
 }
 
 /**

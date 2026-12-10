@@ -233,7 +233,7 @@ private class IosDownloadsTaskHandle(
     }
 }
 
-private data class IosDownloadResult(
+internal data class IosDownloadResult(
     val statusCode: Int,
     val contentRange: String?,
     val contentLength: Long?,
@@ -320,7 +320,8 @@ private class IosDownloadDelegate(
         dataTask: NSURLSessionDataTask,
         didReceiveData: NSData,
     ) {
-        if (fileError != null) return
+        val statusCode = result?.statusCode ?: return
+        if (statusCode !in 200..299 || fileError != null) return
 
         val file = outputFile ?: run {
             fileError = IllegalStateException(runBlocking { getString(Res.string.downloads_error_partial_file_not_open) })

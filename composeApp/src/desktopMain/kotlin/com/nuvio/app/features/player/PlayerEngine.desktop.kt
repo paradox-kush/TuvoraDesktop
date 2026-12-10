@@ -65,6 +65,7 @@ actual fun PlatformPlayerSurface(
     // to any host, so origin-bound credentials (a Stalker portal's Cookie / Bearer) would leak; [sourceHeaders] only.
     @Suppress("UNUSED_PARAMETER") originBoundHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     isCatchUpPlayback: Boolean,
@@ -132,6 +133,7 @@ actual fun PlatformPlayerSurface(
             autoSyncMayProbeSource = autoSyncMayProbeSource,
             isLiveStream = LivePlaybackRejoinPolicy.rejoinsLiveEdge(streamType, isCatchUpPlayback),
             sourceHeaders = sourceHeaders,
+            clearKeys = clearKeys,
             externalSubtitles = externalSubtitles,
             modifier = modifier,
             playWhenReady = playWhenReady,
@@ -184,6 +186,7 @@ private fun NativePlayerSurface(
     autoSyncMayProbeSource: Boolean,
     isLiveStream: Boolean,
     sourceHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     modifier: Modifier,
     playWhenReady: Boolean,
@@ -293,7 +296,7 @@ private fun NativePlayerSurface(
         )
     }
 
-    DisposableEffect(controller, sourceAvailable, sourceUrl, playbackHeaders) {
+    DisposableEffect(controller, sourceAvailable, sourceUrl, playbackHeaders, clearKeys) {
         onDispose { controller.dispose() }
     }
 
@@ -315,6 +318,7 @@ private fun NativePlayerSurface(
         sourceAvailable,
         sourceUrl,
         playbackHeaders,
+        clearKeys,
         decoderPriority,
         nvidiaRtxSuperResolutionEnabled,
         streamLavfOptions,
@@ -331,6 +335,7 @@ private fun NativePlayerSurface(
         controller.attach(
             sourceUrl = sourceUrl,
             sourceHeaders = playbackHeaders,
+            lavfOptions = clearKeys?.let(::clearKeyLavfOptions).orEmpty(),
             playWhenReady = playWhenReady,
             initialPositionMs = initialPositionMs,
             decoderPriority = decoderPriority,

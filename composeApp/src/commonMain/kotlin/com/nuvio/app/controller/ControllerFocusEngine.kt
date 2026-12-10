@@ -6,10 +6,13 @@ package com.nuvio.app.controller
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
@@ -56,7 +59,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.nuvio.app.controller.audio.ControllerSoundPlayer
 import com.nuvio.app.core.ui.LocalScreenActive
+import com.nuvio.app.core.ui.focusRingBrush
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.themePalette
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1226,6 +1231,7 @@ object ControllerFocusEngine {
             _isTopBarVisibleByScroll.value = false
         }
 
+        val wasScrolling = activeVerticalScrollJob?.isActive == true
         activeVerticalScrollJob?.cancel()
         activeVerticalScrollJob = scope.launch {
             val vh = listState?.layoutInfo?.viewportSize?.height?.toFloat()
@@ -1338,16 +1344,21 @@ object ControllerFocusEngine {
             }
 
             if (abs(delta) > 4f) {
-                // Center the newly focused row immediately. An animated scroll (300 ms) cannot
-                // finish between key repeats, so rows used to stay pinned at the screen edge where
-                // the ring was clipped and looked like it had disappeared.
-                if (listState != null) {
-                    runCatching { listState.scrollBy(delta) }
-                } else if (gridState != null) {
-                    runCatching { gridState.scrollBy(delta) }
-                } else if (scrollState != null) {
-                    runCatching { scrollState.scrollBy(delta) }
-                }
+                val container: ScrollableState? = listState ?: gridState ?: scrollState
+                container?.let { runCatching { it.focusScrollBy(delta, animated = !wasScrolling) } }
+            }
+        }
+    }
+
+    private suspend fun ScrollableState.focusScrollBy(delta: Float, animated: Boolean) {
+        scroll(MutatePriority.UserInput) {
+            if (!animated) {
+                scrollBy(delta)
+                return@scroll
+            }
+            var scrolled = 0f
+            animate(0f, delta, animationSpec = tween(200, easing = SnappyEaseOut)) { value, _ ->
+                scrolled += scrollBy(value - scrolled)
             }
         }
     }
@@ -2659,6 +2670,7 @@ fun Modifier.controllerFocusable(
         animationSpec = tween(durationMillis = 180),
         label = "controller_focus_sheen",
     )
+    val ringBrush = MaterialTheme.themePalette.focusRingBrush()
 
     this
         .bringIntoViewRequester(bringIntoViewRequester)
@@ -2794,8 +2806,8 @@ fun Modifier.controllerFocusable(
                 } else {
                     // Subtle Modern Focus Ring across all cards/elements:
                     // 1. Subtle drop shadow
-                    // 2. Soft diffused white glow (rgba(255, 255, 255, 0.45))
-                    // 3. Sleek thinner 1.6dp white primary border
+                    // 2. Soft diffused accent glow
+                    // 3. Sleek thinner 1.6dp accent border
                     val shadowStrokePx = 5.dp.toPx()
                     val glowStrokePx = 3.5f.dp.toPx()
                     val whiteBorderStrokePx = 1.6f.dp.toPx()
@@ -2809,12 +2821,13 @@ fun Modifier.controllerFocusable(
                         )
                         drawOutline(
                             outline = outline,
-                            color = Color.White.copy(alpha = 0.45f),
+                            brush = ringBrush,
+                            alpha = 0.45f,
                             style = Stroke(width = glowStrokePx),
                         )
                         drawOutline(
                             outline = outline,
-                            color = Color.White,
+                            brush = ringBrush,
                             style = Stroke(width = whiteBorderStrokePx),
                         )
                     } else {
@@ -2828,14 +2841,15 @@ fun Modifier.controllerFocusable(
                             style = Stroke(width = shadowStrokePx),
                         )
                         drawRoundRect(
-                            color = Color.White.copy(alpha = 0.45f),
+                            brush = ringBrush,
+                            alpha = 0.45f,
                             topLeft = Offset.Zero,
                             size = size,
                             cornerRadius = cr,
                             style = Stroke(width = glowStrokePx),
                         )
                         drawRoundRect(
-                            color = Color.White,
+                            brush = ringBrush,
                             topLeft = Offset.Zero,
                             size = size,
                             cornerRadius = cr,

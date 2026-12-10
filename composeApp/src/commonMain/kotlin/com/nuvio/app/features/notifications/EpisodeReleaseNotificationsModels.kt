@@ -132,6 +132,9 @@ internal fun buildTrackedShowKey(
     id: String,
 ): String = "${normalizeSeriesType(type)}:${id.trim()}"
 
+/** Upstream (calendar data layer) asks this; the fork kept its own models file. */
+internal fun isSeriesLibraryType(type: String): Boolean = normalizeSeriesType(type) == "series"
+
 internal fun normalizeSeriesType(type: String): String = when (type.trim().lowercase()) {
     "tv", "show", "series", "tvshow" -> "series"
     else -> type.trim().lowercase()

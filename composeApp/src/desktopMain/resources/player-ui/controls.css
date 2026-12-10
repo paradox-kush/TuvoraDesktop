@@ -670,6 +670,7 @@ button:disabled {
 }
 
 .skip-progress-fill {
+  display: block;
   width: 0%;
   height: 100%;
   background: rgba(30, 30, 30, .85);
@@ -700,6 +701,14 @@ button:disabled {
   opacity: 1;
   pointer-events: auto;
   transform: translateX(0) scale(1);
+}
+
+.next-episode-card.dismissed {
+  opacity: 0;
+  transform: translateX(100%);
+  transition:
+    opacity 240ms ease,
+    transform 320ms var(--ease-out);
 }
 
 .next-episode-card:not(.playable) {
@@ -799,6 +808,21 @@ button:disabled {
   width: 13px;
   height: 13px;
   color: inherit;
+}
+
+.next-episode-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.next-episode-exit {
+  margin-left: 6px;
+  opacity: .72;
+}
+
+.next-episode-exit[hidden] {
+  display: none;
 }
 
 @media (min-width: 768px) {

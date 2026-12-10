@@ -57,6 +57,7 @@ actual fun PlatformPlayerSurface(
     // any host, so origin-bound credentials (a Stalker portal's Cookie / Bearer) would leak; [sourceHeaders] only.
     @Suppress("UNUSED_PARAMETER") originBoundHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     isCatchUpPlayback: Boolean,
@@ -96,6 +97,7 @@ actual fun PlatformPlayerSurface(
         sourceAudioUrl = sourceAudioUrl,
         sourceHeaders = sourceHeaders,
         sourceResponseHeaders = sourceResponseHeaders,
+        clearKeys = clearKeys,
         externalSubtitles = engineSubtitles,
         streamType = streamType,
         isCatchUpPlayback = isCatchUpPlayback,
@@ -125,6 +127,7 @@ private fun PlatformPlayerSurfaceInner(
     sourceAudioUrl: String?,
     sourceHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     isCatchUpPlayback: Boolean,
@@ -142,10 +145,16 @@ private fun PlatformPlayerSurfaceInner(
     videoZoom: VideoZoom,
     playbackEngine: AndroidPlaybackEngine?,
     useNativeController: Boolean,
+    playerControlsState: PlayerControlsState,
+    onPlayerControlsAction: (PlayerControlsAction) -> Boolean,
+    onPlayerControlsEvent: (String, Double) -> Boolean,
+    onPlayerControlsScrubChange: (Long) -> Boolean,
+    onPlayerControlsScrubFinished: (Long) -> Boolean,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     onError: (String?) -> Unit,
+    sourceAvailable: Boolean,
 ) {
     sanitizePlaybackResponseHeaders(sourceResponseHeaders)
     val latestOnControllerReady = rememberUpdatedState(onControllerReady)
@@ -466,7 +475,7 @@ private fun PlatformPlayerSurfaceInner(
     }
 
     // Load file and set initial state
-    LaunchedEffect(bridge, sourceUrl, sourceAudioUrl, sourceHeaders, externalSubtitles, singleUseLink) {
+    LaunchedEffect(bridge, sourceUrl, sourceAudioUrl, sourceHeaders, clearKeys, externalSubtitles, singleUseLink) {
         bridge.applyIosVideoOutputSettings(latestPlayerSettings.value)
         // A replay must NOT reload-to-live-edge on foreground: it would skip the viewer to the
         // end of the recording they were part-way through.
@@ -487,10 +496,13 @@ private fun PlatformPlayerSurfaceInner(
         )
         bridge.loadFileWithAudio(
             videoUrl = sourceUrl,
-            audioUrl = sourceAudioUrl,
+            // The split source's audio rides the load as a per-file option (MpvExternalAudio), never the
+            // bridge's post-load audio-add, which mpv refuses while the file is still opening.
+            audioUrl = null,
             headersJson = encodePlaybackHeadersForBridge(sourceHeaders),
             subtitlesJson = encodeExternalSubtitlesForBridge(externalSubtitles),
-            startOption = startOption,
+            startOption = MpvExternalAudio.loadOptions(startOption, MpvExternalAudio.loadOption(sourceAudioUrl)),
+            lavfOptions = clearKeys?.let(::clearKeyLavfOptions).orEmpty(),
         )
         if (startOption != null) {
             latestInitialPositionRequestKey.value?.let { key -> latestOnInitialPositionHandled.value(key, true) }
@@ -514,6 +526,7 @@ private fun PlatformPlayerSurfaceInner(
                 PlayerResizeMode.Fit -> 0
                 PlayerResizeMode.Fill -> 1
                 PlayerResizeMode.Zoom -> 2
+                PlayerResizeMode.Stretch -> 0
             }
         )
     }

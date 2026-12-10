@@ -1,0 +1,62 @@
+package com.nuvio.app.features.calendar
+
+import com.nuvio.app.core.contracts.OwnSourcePolicy
+import com.nuvio.app.features.library.LibraryItem
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** Sync 19 fork guards on upstream's episode calendar: no cloud RPCs, no schedule lookups for own/server ids. */
+class CalendarForkPolicyTest {
+
+    @BeforeTest
+    fun registerOwnSource() {
+        // A process-wide registry: register once, a later test re-registering the same name is a no-op.
+        runCatching { OwnSourcePolicy.registerContentIdPredicate("test-calendar-iptv") { it.startsWith("xtream:") } }
+    }
+
+    @Test
+    fun cloudSyncStaysOffWhileTheBackendHasNoCalendarRpcs() {
+        assertFalse(CalendarForkPolicy.BACKEND_HAS_CALENDAR_RPCS)
+        assertFalse(CalendarForkPolicy.syncsWithCloud(hasAccount = true))
+        assertFalse(CalendarForkPolicy.syncsWithCloud(hasAccount = false, backendHasRpcs = true))
+        assertTrue(CalendarForkPolicy.syncsWithCloud(hasAccount = true, backendHasRpcs = true))
+    }
+
+    @Test
+    fun ownSourceAndMediaServerIdsAreNeverLookedUp() {
+        assertTrue(CalendarForkPolicy.mayFetchSchedule("tt0903747"))
+        assertFalse(CalendarForkPolicy.mayFetchSchedule("xtream:abc:series:12"))
+        assertFalse(CalendarForkPolicy.mayFetchSchedule("srv1:jellyfin:42"))
+        assertFalse(CalendarForkPolicy.mayFetchSchedule(""))
+        assertFalse(CalendarForkPolicy.mayFetchSchedule(null))
+    }
+
+    @Test
+    fun calendarTargetsLeaveOutOwnSourceAndServerSeries() {
+        val targets = calendarTargets(
+            library = listOf(series("tt1"), series("xtream:abc:series:12"), series("srv1:plex:9")),
+            progress = emptyList(),
+            nowMs = 1_800_000_000_000L,
+        )
+        assertEquals(listOf("tt1"), targets.map { it.contentId })
+    }
+
+    @Test
+    fun premiereCandidatesLeaveOutOwnSourceAndServerSeries() {
+        val candidates = calendarPremiereCandidates(
+            library = listOf(series("tt1"), series("xtream:abc:series:12"), series("srv1:plex:9")),
+            progressContentIds = emptySet(),
+            progressSeriesIds = emptySet(),
+            watchedContentIds = emptySet(),
+            siblings = emptyMap(),
+            isDropped = { false },
+            currentYear = 2026,
+        )
+        assertEquals(listOf("tt1"), candidates.map { it.contentId })
+    }
+
+    private fun series(id: String) = LibraryItem(id = id, type = "series", name = id, savedAtEpochMs = 1L)
+}

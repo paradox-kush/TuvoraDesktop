@@ -63,6 +63,7 @@ internal object NativePlayerBridge {
         needsBoundedChild: Boolean,
         sourceUrl: String,
         headerLines: Array<String>,
+        lavfOptions: String,
         playWhenReady: Boolean,
         initialPositionMs: Long,
         controlsPageUrl: String,
