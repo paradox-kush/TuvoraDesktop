@@ -180,6 +180,8 @@ internal data class AppTabActions(
     // Fork: IPTV + Sports hubs (content comes through the neutral contract ports).
     val onIptvAddProvider: () -> Unit = {},
     val onIptvEnterSetupCode: () -> Unit = {},
+    /** B290: Back at the root of an Add playlist flow opened from the IPTV tab returns to that tab. */
+    val onSettingsReturnToHub: () -> Unit = {},
     val onPlayLiveChannel: (String) -> Unit = {},
     val onPlaySportsReplay: (SportsReplay) -> Unit = {},
     val onIptvFavoriteChannel: (String) -> Unit = {},
@@ -373,6 +375,7 @@ internal fun AppTabHost(
                     onTestUpdateBannerClick = actions.onTestUpdateBannerClick,
                     onCollectionsClick = actions.onCollectionsSettingsClick,
                     onWatchPartyClick = actions.onWatchPartySettingsClick,
+                    onReturnToHub = actions.onSettingsReturnToHub,
                 )
             }
         }

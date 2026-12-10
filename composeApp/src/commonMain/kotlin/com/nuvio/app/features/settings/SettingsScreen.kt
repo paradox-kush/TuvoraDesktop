@@ -76,6 +76,8 @@ import com.nuvio.app.core.ui.NuvioReorderableLazyColumn
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.navigation.AddPlaylistExitPolicy
+import com.nuvio.app.navigation.SettingsPageRequest
 import com.nuvio.app.core.ui.isLiquidGlassNativeTabBarSupported
 import com.nuvio.app.features.addons.AddonListRow
 import com.nuvio.app.features.addons.AddonRepository
@@ -195,6 +197,8 @@ fun SettingsScreen(
     onTestUpdateBannerClick: (() -> Unit)? = null,
     onCollectionsClick: () -> Unit = {},
     onWatchPartyClick: () -> Unit = {},
+    /** B290: Back/Escape at the root of an Add playlist flow opened from the IPTV tab leaves Settings for that tab. */
+    onReturnToHub: (() -> Unit)? = null,
 ) {
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
@@ -364,8 +368,20 @@ fun SettingsScreen(
             )
         }
 
+        // B290: keep the flow's origin only while one of its pages is showing.
+        LaunchedEffect(page) { SettingsPageRequest.onPageShown(page.name) }
+
         fun navigateBack() {
             val parentPage = previousPage ?: return
+            if (onReturnToHub != null &&
+                SettingsPageRequest.exitFor(page.name) == AddPlaylistExitPolicy.Exit.RETURN_TO_HUB
+            ) {
+                SettingsPageRequest.clearOrigin()
+                // The tab keeps its own page; end at Settings' root next time it is opened.
+                if (onNavigatePage == null) currentPage = SettingsPage.Root.name
+                onReturnToHub()
+                return
+            }
             if (onNavigatePage != null && onExternalBack != null) {
                 onExternalBack()
             } else {
