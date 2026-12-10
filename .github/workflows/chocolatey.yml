@@ -4,7 +4,9 @@ name: Publish to Chocolatey
 # GitHub release's Windows MSI and pushes it to the Chocolatey community repository.
 # Called by release.yml after each stable release; run it by hand (Actions -> Run workflow, from
 # main) to re-publish a version whose automatic publish failed. Each version still goes through
-# Chocolatey's own moderation before it is public. Skipped (with a warning) without CHOCO_API_KEY.
+# Chocolatey's own moderation before it is public. Skipped (with a warning) without CHOCO_API_KEY, and
+# while the package has no approved version and an earlier one still waits in moderation (Chocolatey
+# refuses every push then; see .github/scripts/choco-moderation-gate.ps1).
 
 on:
   workflow_call:
@@ -34,7 +36,13 @@ jobs:
         uses: actions/checkout@v6
         with:
           lfs: false
-          sparse-checkout: packaging/chocolatey
+          sparse-checkout: |
+            packaging/chocolatey
+            .github/scripts
+
+      - name: Test the moderation gate
+        shell: pwsh
+        run: ./.github/scripts/choco-moderation-gate.Tests.ps1
 
       - name: Pack and push
         shell: pwsh
@@ -50,6 +58,16 @@ jobs:
           if (-not $env:VERSION) { $env:VERSION = $env:TAG -replace '^v', '' }
           if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') {
             throw "Chocolatey takes stable versions only, got '$env:VERSION' from tag '$env:TAG'"
+          }
+
+          # Chocolatey refuses (403) every new version while the package has no approved version and an
+          # earlier one is still in moderation. That is a wait, not a failure: say so and stop cleanly.
+          # Once a version is approved, re-publish the latest release by hand (Actions -> Run workflow).
+          . ./.github/scripts/choco-moderation-gate.ps1
+          $block = Get-ChocoPushBlock (Get-ChocoFeed 'tuvora')
+          if ($block) {
+            Write-Output "::warning::Chocolatey publish of tuvora $env:VERSION skipped: $block. Ask the moderators on https://community.chocolatey.org/packages/tuvora, then re-run this workflow for the latest tag."
+            exit 0
           }
 
           $pkg = Join-Path $env:RUNNER_TEMP "choco"
@@ -81,6 +99,9 @@ jobs:
             if ($out -match '409|already exists') {
               Write-Output "::notice::tuvora $env:VERSION is already on Chocolatey - nothing to do"
               exit 0
+            }
+            if ($out -match '403') {
+              throw "choco push was refused (403): check that CHOCO_API_KEY is valid and belongs to a maintainer of the tuvora package, and whether a version is waiting in moderation"
             }
             throw "choco push failed"
           }
