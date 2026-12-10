@@ -59,6 +59,7 @@ import com.nuvio.app.features.addons.AddonLoadRetryPolicy
 import com.nuvio.app.features.servers.ServerRepository
 import com.nuvio.app.features.addons.firstEnabledManifestError
 import com.nuvio.app.features.calendar.CalendarRepository
+import com.nuvio.app.features.calendar.PremiereRefreshPolicy
 import com.nuvio.app.features.cloud.CloudLibraryContentType
 import com.nuvio.app.features.cloud.CloudLibraryRepository
 import com.nuvio.app.features.cloud.CloudLibraryUiState
@@ -604,10 +605,14 @@ fun HomeScreen(
             showUnairedNextUp = continueWatchingPreferences.showUnairedNextUp,
         )
     }
-    ScreenActivityEffect(activeProfileId) { active ->
-        if (!active) return@ScreenActivityEffect
+    // Fork (egress): premiere lookups only feed the premieres row, so none while it is off (PremiereRefreshPolicy).
+    val showPremieresInCw = continueWatchingPreferences.showPremieresInCw
+    ScreenActivityEffect(activeProfileId, showPremieresInCw) { active ->
+        if (!active || !PremiereRefreshPolicy.shouldWatch(showPremieresInCw)) return@ScreenActivityEffect
         delay(PREMIERE_REFRESH_DELAY_MS)
-        CalendarRepository.premiereRefreshIds.collect { ids -> CalendarRepository.refresh(ids) }
+        CalendarRepository.premiereRefreshIds.collect { ids ->
+            CalendarRepository.refresh(PremiereRefreshPolicy.idsToRefresh(showPremieresInCw, ids))
+        }
     }
 
     val cwPosterPattern by remember {
