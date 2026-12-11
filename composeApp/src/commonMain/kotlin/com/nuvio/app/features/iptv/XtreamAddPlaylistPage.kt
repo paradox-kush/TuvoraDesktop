@@ -50,6 +50,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.rounded.Lock
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.provider_edit_type_locked_note
+import nuvio.composeapp.generated.resources.iptv_duplicate_body_keep
+import nuvio.composeapp.generated.resources.iptv_duplicate_body_m3u
+import nuvio.composeapp.generated.resources.iptv_duplicate_body_stalker
+import nuvio.composeapp.generated.resources.iptv_duplicate_body_xtream
+import nuvio.composeapp.generated.resources.iptv_duplicate_cancel
+import nuvio.composeapp.generated.resources.iptv_duplicate_open
+import nuvio.composeapp.generated.resources.iptv_duplicate_title
+import nuvio.composeapp.generated.resources.iptv_duplicate_update
+import com.nuvio.app.core.ui.DialogButton
+import com.nuvio.app.core.ui.DialogButtonStyle
+import com.nuvio.app.core.ui.DialogButtons
+import com.nuvio.app.core.ui.DialogSurface
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -154,6 +166,7 @@ internal fun LazyListScope.xtreamAddPlaylistContent(
         // navigation, which must happen on the UI thread. Deliver it there; if the page already left
         // composition the scope is cancelled and nothing is popped (no stale pop of whatever page is now on top).
         val uiScope = rememberCoroutineScope()
+        var duplicatePrompt by remember { mutableStateOf<DuplicatePlaylistPrompt?>(null) }
         val onSaved: (AfterSaveDestination) -> Unit = { destination -> uiScope.launch { onDone(destination) } }
         val editing = XtreamAddPage.editId?.let { id -> state.accounts.firstOrNull { it.id == id } }
         // Step 2: a managed playlist's Edit is a name-only screen with the rest locked.
@@ -402,7 +415,11 @@ internal fun LazyListScope.xtreamAddPlaylistContent(
                         XtreamRepository.editFromForm(editId, input) { ok -> if (ok) onSaved(AfterSaveDestination.BackToList) }
                     } else {
                         val idsBefore = XtreamRepository.uiState.value.accounts.map { it.id }.toSet()
-                        XtreamRepository.addFromForm(input) { ok ->
+                        // UX360 / DR-64: a login that is already saved is asked about, never replaced silently.
+                        XtreamRepository.addFromFormChecked(
+                            input,
+                            onDuplicate = { existing -> uiScope.launch { duplicatePrompt = DuplicatePlaylistPrompt(existing, input) } },
+                        ) { ok ->
                             if (ok) {
                                 val added = AfterSaveDestination.addedId(idsBefore, XtreamRepository.uiState.value.accounts.map { it.id })
                                 onSaved(AfterSaveDestination.forSave(editing = false, addedAccountId = added))
@@ -411,6 +428,55 @@ internal fun LazyListScope.xtreamAddPlaylistContent(
                     }
                 },
             )
+            duplicatePrompt?.let { prompt ->
+                DuplicatePlaylistDialog(
+                    prompt = prompt,
+                    accounts = state.accounts,
+                    // Cancel, Back, Escape and a scrim tap all return to the form with everything still typed.
+                    onDismiss = { duplicatePrompt = null },
+                    onOpen = {
+                        duplicatePrompt = null
+                        onSaved(AfterSaveDestination.LiveTv(prompt.existing.id))
+                    },
+                    onUpdate = {
+                        duplicatePrompt = null
+                        XtreamRepository.updateDuplicate(prompt.existing, prompt.input) { ok ->
+                            if (ok) onSaved(AfterSaveDestination.LiveTv(prompt.existing.id))
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** UX360: the form's values held while the person chooses what to do about a playlist that already exists. */
+private class DuplicatePlaylistPrompt(val existing: XtreamAccount, val input: XtreamFormInput)
+
+/** E2 plain confirm (DR-64): Open it / Update it / Cancel. No typed word, no hold (DR-33). */
+@Composable
+private fun DuplicatePlaylistDialog(
+    prompt: DuplicatePlaylistPrompt,
+    accounts: List<XtreamAccount>,
+    onDismiss: () -> Unit,
+    onOpen: () -> Unit,
+    onUpdate: () -> Unit,
+) {
+    val name = PlaylistDuplicatePolicy.displayName(prompt.existing, accounts)
+    val lead = when (PlaylistDuplicatePolicy.kindOf(prompt.existing)) {
+        PlaylistDuplicatePolicy.Kind.STALKER -> stringResource(Res.string.iptv_duplicate_body_stalker, name)
+        PlaylistDuplicatePolicy.Kind.M3U -> stringResource(Res.string.iptv_duplicate_body_m3u, name)
+        PlaylistDuplicatePolicy.Kind.XTREAM -> stringResource(Res.string.iptv_duplicate_body_xtream, name)
+    }
+    DialogSurface(
+        onDismissRequest = onDismiss,
+        title = stringResource(Res.string.iptv_duplicate_title),
+        message = lead + " " + stringResource(Res.string.iptv_duplicate_body_keep),
+    ) {
+        DialogButtons {
+            DialogButton(text = stringResource(Res.string.iptv_duplicate_open), onClick = onOpen, style = DialogButtonStyle.Secondary)
+            DialogButton(text = stringResource(Res.string.iptv_duplicate_update), onClick = onUpdate, style = DialogButtonStyle.Primary)
+            DialogButton(text = stringResource(Res.string.iptv_duplicate_cancel), onClick = onDismiss, style = DialogButtonStyle.Secondary)
         }
     }
 }
