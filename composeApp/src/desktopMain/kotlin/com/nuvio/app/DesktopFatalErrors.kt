@@ -43,16 +43,36 @@ internal object DesktopFatalErrorPolicy {
         body = "Tuvora ran out of memory and can't keep running safely. Open it again to carry on.",
     )
 
-    /**
-     * An error the process cannot continue after. An OutOfMemoryError that escaped to the default
-     * handler has already unwound through whatever it interrupted; when that was Compose's
-     * measure/layout pass the layout tree is left mid-measure, and every later input event fails with
-     * "layout state is not idle before measure starts" (TUVORA-DESKTOP-3: six of them in the five
-     * seconds after TUVORA-DESKTOP-2's OOM, same session). The window looks alive but is not.
-     */
-    fun isUnrecoverable(error: Throwable): Boolean =
-        generateSequence(error) { it.cause }.take(MAX_CAUSE_DEPTH).any { it is OutOfMemoryError }
+    val brokenWindow = Notice(
+        title = "Tuvora has to close",
+        body = "Tuvora hit an error its window can't recover from. Open it again to carry on.",
+    )
 
+    /**
+     * What to tell the user before closing, or null when the process can go on.
+     *
+     * - An OutOfMemoryError that escaped to the default handler has already unwound through whatever
+     *   it interrupted (TUVORA-DESKTOP-2).
+     * - "layout state is not idle before measure starts": Compose's MeasurePassDelegate leaves a
+     *   node's layoutState stranded when ANY exception escapes measure, so every later input event or
+     *   frame on that window throws the same thing (TUVORA-DESKTOP-3: six of them in the five seconds
+     *   after the OOM, same session). The window looks alive but is not, whatever broke it first.
+     */
+    fun unrecoverableNotice(error: Throwable): Notice? {
+        for (cause in generateSequence(error) { it.cause }.take(MAX_CAUSE_DEPTH)) {
+            if (cause is OutOfMemoryError) return outOfMemory
+            if (cause is IllegalStateException &&
+                cause.message?.contains(STRANDED_LAYOUT_MESSAGE, ignoreCase = true) == true
+            ) {
+                return brokenWindow
+            }
+        }
+        return null
+    }
+
+    fun isUnrecoverable(error: Throwable): Boolean = unrecoverableNotice(error) != null
+
+    private const val STRANDED_LAYOUT_MESSAGE = "layout state is not idle"
     private const val MAX_CAUSE_DEPTH = 16
 }
 
@@ -90,25 +110,47 @@ internal object DesktopFatalErrorExit {
     /** Test hook: let the next unrecoverable error through again. */
     internal fun resetForTest() = exiting.set(false)
 
-    private fun closeAfterTellingTheUser(@Suppress("UNUSED_PARAMETER") error: Throwable) {
+    /**
+     * The close sequence, in order. The halt timer is armed BEFORE the dialog: JOptionPane blocks
+     * its thread until someone clicks OK, and on an unattended PC nobody does, so a timer armed after
+     * it would never start and the broken process would stay up forever.
+     */
+    internal fun closeSequence(
+        error: Throwable,
+        armHardHalt: () -> Unit,
+        tellUser: (DesktopFatalErrorPolicy.Notice) -> Unit,
+        exit: () -> Unit,
+    ) {
+        armHardHalt()
+        val notice = DesktopFatalErrorPolicy.unrecoverableNotice(error) ?: DesktopFatalErrorPolicy.brokenWindow
+        // The dialog itself may fail under memory pressure; closing must not depend on it.
+        runCatching { tellUser(notice) }
+        exit()
+    }
+
+    private fun closeAfterTellingTheUser(error: Throwable) {
         // Own thread: the failing thread may be the EDT, and System.exit waits for shutdown hooks that
-        // may need it. The dialog itself may fail under memory pressure; closing must not depend on it.
+        // may need it.
         Thread({
-            runCatching {
-                val notice = DesktopFatalErrorPolicy.outOfMemory
-                JOptionPane.showMessageDialog(null, notice.body, notice.title, JOptionPane.ERROR_MESSAGE)
-            }
-            // A shutdown hook that hangs on a starved heap must not keep a dead window on screen.
-            Thread({
-                runCatching { Thread.sleep(SHUTDOWN_GRACE_MS) }
-                Runtime.getRuntime().halt(EXIT_CODE)
-            }, "FatalErrorHalt").apply { isDaemon = true }.start()
-            exitProcess(EXIT_CODE)
+            closeSequence(
+                error = error,
+                armHardHalt = {
+                    // Covers both an unanswered dialog and a shutdown hook that hangs on a starved heap.
+                    Thread({
+                        runCatching { Thread.sleep(HARD_HALT_GRACE_MS) }
+                        Runtime.getRuntime().halt(EXIT_CODE)
+                    }, "FatalErrorHalt").apply { isDaemon = true }.start()
+                },
+                tellUser = { notice ->
+                    JOptionPane.showMessageDialog(null, notice.body, notice.title, JOptionPane.ERROR_MESSAGE)
+                },
+                exit = { exitProcess(EXIT_CODE) },
+            )
         }, "FatalErrorExit").start()
     }
 
-    private const val EXIT_CODE = 3
-    private const val SHUTDOWN_GRACE_MS = 10_000L
+    internal const val EXIT_CODE = 3
+    internal const val HARD_HALT_GRACE_MS = 60_000L
 }
 
 /**

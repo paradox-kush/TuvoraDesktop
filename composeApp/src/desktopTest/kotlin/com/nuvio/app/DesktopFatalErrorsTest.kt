@@ -32,7 +32,64 @@ class DesktopFatalErrorsTest {
     fun outOfMemoryAnywhereInTheCauseChainIsUnrecoverable() {
         assertTrue(DesktopFatalErrorPolicy.isUnrecoverable(OutOfMemoryError("Java heap space")))
         assertTrue(DesktopFatalErrorPolicy.isUnrecoverable(RuntimeException("wrapped", OutOfMemoryError())))
-        assertFalse(DesktopFatalErrorPolicy.isUnrecoverable(IllegalStateException("layout state is not idle")))
+        assertEquals(DesktopFatalErrorPolicy.outOfMemory, DesktopFatalErrorPolicy.unrecoverableNotice(OutOfMemoryError()))
+    }
+
+    // TUVORA-DESKTOP-3: an exception escaping measure strands Compose's layoutState, and every later
+    // event throws this. The window is dead whatever broke it first, not only after an OOM.
+    @Test
+    fun strandedComposeLayoutStateIsUnrecoverable() {
+        val stranded = IllegalStateException("layout state is not idle before measure starts")
+        assertEquals(DesktopFatalErrorPolicy.brokenWindow, DesktopFatalErrorPolicy.unrecoverableNotice(stranded))
+        assertTrue(DesktopFatalErrorPolicy.isUnrecoverable(RuntimeException("wrapped", stranded)))
+    }
+
+    @Test
+    fun otherIllegalStatesAndTheSameTextInAnotherTypeStayRecoverable() {
+        assertFalse(DesktopFatalErrorPolicy.isUnrecoverable(IllegalStateException("boom")))
+        assertFalse(DesktopFatalErrorPolicy.isUnrecoverable(IllegalStateException()))
+        assertFalse(DesktopFatalErrorPolicy.isUnrecoverable(RuntimeException("layout state is not idle")))
+    }
+
+    // On an unattended PC nobody answers the dialog; JOptionPane blocks its thread, so a halt timer
+    // armed after it never starts and the broken process stays up forever.
+    @Test
+    fun hardHaltIsArmedBeforeTheDialogThenTheProcessExits() {
+        val calls = mutableListOf<String>()
+        DesktopFatalErrorExit.closeSequence(
+            error = OutOfMemoryError(),
+            armHardHalt = { calls += "arm halt" },
+            tellUser = { calls += "dialog: ${it.title}" },
+            exit = { calls += "exit" },
+        )
+        assertEquals(listOf("arm halt", "dialog: Tuvora has to close", "exit"), calls)
+        assertEquals(60_000L, DesktopFatalErrorExit.HARD_HALT_GRACE_MS)
+    }
+
+    @Test
+    fun aDialogThatFailsDoesNotStopTheExit() {
+        var exited = false
+        DesktopFatalErrorExit.closeSequence(
+            error = IllegalStateException("layout state is not idle before measure starts"),
+            armHardHalt = {},
+            tellUser = { throw OutOfMemoryError() },
+            exit = { exited = true },
+        )
+        assertTrue(exited)
+    }
+
+    @Test
+    fun strandedLayoutIsReportedFirstThenClosesTheApp() {
+        val calls = mutableListOf<String>()
+        val previous = Thread.UncaughtExceptionHandler { _, _ -> calls += "report" }
+
+        DesktopFatalErrorExit.handle(
+            previous,
+            Thread.currentThread(),
+            IllegalStateException("layout state is not idle before measure starts"),
+        ) { calls += "close" }
+
+        assertEquals(listOf("report", "close"), calls)
     }
 
     // TUVORA-DESKTOP-3: after the OOM the window stayed up and every click threw. The handler must

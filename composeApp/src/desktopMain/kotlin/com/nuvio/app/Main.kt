@@ -84,8 +84,9 @@ fun main(args: Array<String>) {
     DesktopReliabilityReporter.start()
     applyDesktopRendererPreference()
     SentryInitializer.start()
-    // Outermost uncaught handler: after the reporters above have recorded an OutOfMemoryError, close
-    // the app with a message instead of leaving a window whose layout can no longer run (TUVORA-DESKTOP-3).
+    // Outermost uncaught handler: after the reporters above have recorded an OutOfMemoryError or a stranded
+    // Compose layout, close the app with a message instead of leaving a window that can no longer run
+    // (TUVORA-DESKTOP-3).
     DesktopFatalErrorExit.install()
     DesktopJnaBootstrap.configure()
     configureDesktopQuickJsLibrary()
