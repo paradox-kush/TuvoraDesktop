@@ -129,4 +129,51 @@ class DesktopFatalErrorsTest {
 
         assertTrue(closed)
     }
+
+    // TUVORA-DESKTOP-1: the old preflight rethrew from main, so services already started (Discord,
+    // recordings) kept a windowless process alive. It must report exactly as before, explain, flush,
+    // then end the process.
+    @Test
+    fun graphicsLoadFailureIsReportedThenExplainedThenFlushedThenExits() {
+        val calls = mutableListOf<String>()
+        val failure = UnsatisfiedLinkError("skiko-windows-x64.dll: The specified procedure could not be found")
+
+        preflightGraphicsLibrary(
+            osName = "Windows 8.1",
+            osVersion = "6.3",
+            load = { throw failure },
+            report = { calls += if (it === failure) "report" else "report other" },
+            tellUser = { calls += if (it.body.contains("Windows 10 or later")) "dialog" else "dialog other" },
+            flushReports = { calls += "flush" },
+            exit = { calls += "exit" },
+        )
+
+        assertEquals(listOf("report", "dialog", "flush", "exit"), calls)
+    }
+
+    @Test
+    fun graphicsLoadFailureStillExitsWhenReportingAndTheDialogFail() {
+        var exited = false
+        preflightGraphicsLibrary(
+            osName = "Windows 10",
+            osVersion = "10.0",
+            load = { throw UnsatisfiedLinkError() },
+            report = { error("reporter failed") },
+            tellUser = { error("headless") },
+            flushReports = { error("flush failed") },
+            exit = { exited = true },
+        )
+        assertTrue(exited)
+    }
+
+    @Test
+    fun graphicsPreflightDoesNothingWhenSkikoLoadsOrOffWindows() {
+        val calls = mutableListOf<String>()
+        val record: (Any) -> Unit = { calls += it.toString() }
+        preflightGraphicsLibrary("Windows 11", "10.0", load = {}, report = record, tellUser = record,
+            flushReports = { calls += "flush" }, exit = { calls += "exit" })
+        preflightGraphicsLibrary("Mac OS X", "15.0", load = { calls += "loaded" }, report = record,
+            tellUser = record, flushReports = { calls += "flush" }, exit = { calls += "exit" })
+        assertEquals(emptyList<String>(), calls)
+    }
 }

@@ -1,5 +1,6 @@
 package com.nuvio.app
 
+import io.sentry.Sentry
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.JOptionPane
 import kotlin.system.exitProcess
@@ -15,10 +16,13 @@ internal object DesktopFatalErrorPolicy {
 
     /**
      * Skiko's native library failed to load (TUVORA-DESKTOP-1). PostHog matched the 1.23.1 reports
-     * to a PC on Windows 8.1 (`os.version` 6.3): skiko's DLL binds to Windows 10-era system APIs and
-     * Windows reports "the specified procedure could not be found" — the same failure JetBrains/skiko#540
-     * traced to `GetDpiForWindow` (Windows 10 1607+) on Windows Server 2012. A software renderer does
-     * not help here: it lives in the same DLL that failed to load.
+     * to a PC on Windows 8.1 (`os.version` 6.3), below the official Compose Multiplatform desktop
+     * minimum of Windows 10
+     * (https://kotlinlang.org/docs/multiplatform/compose-compatibility-and-versioning.html).
+     * Windows reports "the specified procedure could not be found": the DLL imports a system API
+     * that older Windows lacks. Precedent only: JetBrains/skiko#540 was the same symptom from
+     * `GetDpiForWindow` on Windows Server 2012, fixed in skiko PR #541 (2022); the import failing for
+     * us is a different one. A software renderer does not help: it lives in the same DLL.
      */
     fun graphicsLibraryFailed(osName: String, osVersion: String): Notice {
         val windows = osName.startsWith("Windows", ignoreCase = true)
@@ -154,21 +158,52 @@ internal object DesktopFatalErrorExit {
 }
 
 /**
- * Loads Skiko up front on Windows so a failure is explained instead of the app vanishing.
- * The failure is rethrown afterwards, so Sentry/PostHog still record it exactly as before.
+ * Loads Skiko up front on Windows so a failure is explained instead of the app vanishing. Runs right
+ * after Sentry starts and before any service (Discord, recordings, feature services): a process that
+ * can never show a window must not start them.
+ *
+ * On failure: report it through the uncaught-exception chain exactly as the old rethrow from main did
+ * (PostHog's crash record, then Sentry), tell the user, let Sentry flush, then exit.
  */
 internal fun preflightGraphicsLibrary() {
-    if (!System.getProperty("os.name", "").startsWith("Windows", ignoreCase = true)) return
-    try {
-        org.jetbrains.skiko.Library.load()
-    } catch (error: Throwable) {
-        runCatching {
-            val notice = DesktopFatalErrorPolicy.graphicsLibraryFailed(
-                osName = System.getProperty("os.name", ""),
-                osVersion = System.getProperty("os.version", ""),
-            )
+    preflightGraphicsLibrary(
+        osName = System.getProperty("os.name", ""),
+        osVersion = System.getProperty("os.version", ""),
+        load = { org.jetbrains.skiko.Library.load() },
+        report = { error ->
+            Thread.getDefaultUncaughtExceptionHandler()?.uncaughtException(Thread.currentThread(), error)
+                ?: error.printStackTrace()
+        },
+        tellUser = { notice ->
             JOptionPane.showMessageDialog(null, notice.body, notice.title, JOptionPane.ERROR_MESSAGE)
-        }
-        throw error
-    }
+        },
+        flushReports = { if (Sentry.isEnabled()) Sentry.flush(PREFLIGHT_FLUSH_TIMEOUT_MS) },
+        exit = { exitProcess(PREFLIGHT_EXIT_CODE) },
+    )
 }
+
+internal fun preflightGraphicsLibrary(
+    osName: String,
+    osVersion: String,
+    load: () -> Unit,
+    report: (Throwable) -> Unit,
+    tellUser: (DesktopFatalErrorPolicy.Notice) -> Unit,
+    flushReports: () -> Unit,
+    exit: () -> Unit,
+) {
+    if (!osName.startsWith("Windows", ignoreCase = true)) return
+    val error = try {
+        load()
+        return
+    } catch (error: Throwable) {
+        error
+    }
+    // Each step is guarded: none may stop the ones after it, and the process must end.
+    runCatching { report(error) }
+    runCatching { tellUser(DesktopFatalErrorPolicy.graphicsLibraryFailed(osName, osVersion)) }
+    runCatching { flushReports() }
+    exit()
+}
+
+private const val PREFLIGHT_FLUSH_TIMEOUT_MS = 3_000L
+private const val PREFLIGHT_EXIT_CODE = 2
