@@ -14,7 +14,7 @@ class ClassHistogramParserTest {
            1:         16973      429916072  [B (java.base@17.0.19)
            2:          3548         425232  java.lang.Class (java.base@17.0.19)
            3:         16795       84030800  java.lang.String (java.base@17.0.19)
-           4:          6965         222880  com.nuvio.app.features.epg.internal.EpgProgramme
+           4:          6965         222880  org.example.guide.Programme
            5:          2903         209352  [Ljava.lang.Object; (java.base@17.0.19)
            6:          2464         197528  [J (java.base@17.0.19)
            7:             1             56  [[I (java.base@17.0.19)
@@ -30,10 +30,10 @@ class ClassHistogramParserTest {
         assertEquals(9, histogram.rows.size, "every class row, no header and no Total")
         assertEquals(HistogramRow("byte[]", 16973, 429916072), histogram.rows[0])
         assertEquals(HistogramRow("java.lang.String", 16795, 84030800), histogram.rows[1])
-        assertEquals("com.nuvio.app.features.epg.internal.EpgProgramme", histogram.rows[3].className, "unnamed module")
+        assertEquals("org.example.guide.Programme", histogram.rows[3].className, "unnamed module")
         assertEquals(
             listOf(
-                "byte[]", "java.lang.String", "java.lang.Class", "com.nuvio.app.features.epg.internal.EpgProgramme",
+                "byte[]", "java.lang.String", "java.lang.Class", "org.example.guide.Programme",
                 "java.lang.Object[]", "long[]", "int[][]", "java.util.regex.Pattern${'$'}${'$'}Lambda${'$'}19",
                 "com.sun.tools.javac.util.JCDiagnostic${'$'}Fragment[][]",
             ),
