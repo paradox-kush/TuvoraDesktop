@@ -95,6 +95,10 @@ object SentryInitializer {
         options.isEnableUncaughtExceptionHandler = true
         options.isEnableShutdownHook = true
         options.isEnableEventSizeLimiting = true
+        // One scope for the whole process. Sentry 8's JVM default forks a scope per thread, so the screen/playback
+        // trail and tags added on one thread never reached an OutOfMemoryError reported on another
+        // (TUVORA-DESKTOP-2). A desktop app serves one user, the case global hub mode exists for.
+        options.isGlobalHubMode = true
         options.tracesSampleRate = 0.0
         options.setMaxBreadcrumbs(50)
         options.cacheDirPath = DesktopStorage.cacheDir.resolve("sentry").toString()
