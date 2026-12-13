@@ -1,6 +1,7 @@
 package com.nuvio.app.core.diagnostics
 
 import io.sentry.SentryEvent
+import io.sentry.protocol.OperatingSystem
 
 internal object SentryEventSanitizer {
     val ignoredIssueText = listOf(
@@ -8,11 +9,49 @@ internal object SentryEventSanitizer {
         "File IO on Main Thread",
     )
 
-    fun sanitize(event: SentryEvent): SentryEvent? {
+    /**
+     * Coarse facts the plain JVM SDK does not attach: the OS (TUVORA-DESKTOP-1 only became explainable
+     * once PostHog showed the PC ran Windows 8.1) and the heap at the moment of the event (an
+     * OutOfMemoryError arrives with no stack, TUVORA-DESKTOP-2). No paths, hosts or identifiers.
+     */
+    internal data class HostFacts(
+        val osName: String?,
+        val osVersion: String?,
+        val heapMaxMb: Long,
+        val heapUsedMb: Long,
+    ) {
+        companion object {
+            fun current(): HostFacts {
+                val runtime = Runtime.getRuntime()
+                return HostFacts(
+                    osName = System.getProperty("os.name"),
+                    osVersion = System.getProperty("os.version"),
+                    heapMaxMb = runtime.maxMemory() / MIB,
+                    heapUsedMb = (runtime.totalMemory() - runtime.freeMemory()) / MIB,
+                )
+            }
+        }
+    }
+
+    const val HEAP_CONTEXT = "jvm_heap"
+    private const val MIB = 1024L * 1024L
+
+    fun sanitize(event: SentryEvent, host: HostFacts = HostFacts.current()): SentryEvent? {
         event.request = null
         event.user = null
         event.serverName = null
-        return if (shouldDrop(event)) null else event
+        if (shouldDrop(event)) return null
+        val contexts = event.contexts
+        if (contexts.operatingSystem == null) {
+            contexts.setOperatingSystem(
+                OperatingSystem().apply {
+                    name = host.osName
+                    version = host.osVersion
+                },
+            )
+        }
+        contexts.put(HEAP_CONTEXT, mapOf("max_mb" to host.heapMaxMb, "used_mb" to host.heapUsedMb))
+        return event
     }
 
     private fun shouldDrop(event: SentryEvent): Boolean =

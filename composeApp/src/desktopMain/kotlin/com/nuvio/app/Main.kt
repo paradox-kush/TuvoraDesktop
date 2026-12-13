@@ -84,6 +84,9 @@ fun main(args: Array<String>) {
     DesktopReliabilityReporter.start()
     applyDesktopRendererPreference()
     SentryInitializer.start()
+    // Outermost uncaught handler: after the reporters above have recorded an OutOfMemoryError, close
+    // the app with a message instead of leaving a window whose layout can no longer run (TUVORA-DESKTOP-3).
+    DesktopFatalErrorExit.install()
     DesktopJnaBootstrap.configure()
     configureDesktopQuickJsLibrary()
     configureDesktopChrome()
@@ -101,6 +104,8 @@ fun main(args: Array<String>) {
     DiscordPresenceManager.start()
     // Recordings (desktop records while the app is open): recover, re-arm and fire overdue, off the main thread.
     startFeatureServices()
+    // Windows: explain a graphics-library load failure (e.g. Windows 8.1, TUVORA-DESKTOP-1) before rethrowing it.
+    preflightGraphicsLibrary()
 
     application {
         val smokePlayerUrl = (

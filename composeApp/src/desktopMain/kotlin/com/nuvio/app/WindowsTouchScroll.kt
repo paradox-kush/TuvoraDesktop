@@ -35,8 +35,13 @@ internal fun installWindowsTouchScroll() {
 // with stale button state that makes Compose synthesize another press. Dispatch
 // after the current event has finished (avoiding reentrant Compose input), but
 // before the next native event changes the pointer's position or button state.
+//
+// "After the current event" means the OUTERMOST one: a nested event loop (a modal dialog, a
+// SecondaryLoop) dispatches inner events while the outer one is still running, and draining
+// there would hand Compose a wheel event in the middle of the outer event's input/layout pass.
 internal class WindowsTouchEventQueue : EventQueue() {
     private val pending = ArrayDeque<MouseWheelEvent>()
+    private var depth = 0
 
     fun afterCurrentEvent(event: MouseWheelEvent) {
         check(isDispatchThread())
@@ -44,10 +49,16 @@ internal class WindowsTouchEventQueue : EventQueue() {
     }
 
     public override fun dispatchEvent(event: AWTEvent) {
+        depth++
         try {
             super.dispatchEvent(event)
         } finally {
-            while (pending.isNotEmpty()) super.dispatchEvent(pending.removeFirst())
+            depth--
+            // Each drained wheel is itself an outermost event (depth 0 -> 1 -> 0 inside the
+            // recursive call), so wheels it queues in turn are drained by that call.
+            if (depth == 0) {
+                while (pending.isNotEmpty()) dispatchEvent(pending.removeFirst())
+            }
         }
     }
 }

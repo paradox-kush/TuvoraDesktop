@@ -59,6 +59,31 @@ class WindowsTouchScrollTest {
         assertEquals(listOf("drag start", "drag end", "wheel", "release"), order)
     }
 
+    // TUVORA-DESKTOP-3 hardening: a nested event loop (modal dialog / SecondaryLoop) runs inner
+    // dispatches while the outer event is still being handled. The queued wheel belongs after the
+    // OUTER event; draining it from the inner dispatch fed Compose input mid-pass.
+    @Test
+    fun synthesizedWheelWaitsForTheOutermostEventWhenAnEventLoopIsNested() {
+        val order = mutableListOf<String>()
+        val queue = WindowsTouchEventQueue()
+        val component = Canvas().apply {
+            addMouseWheelListener { order += "wheel" }
+        }
+        SwingUtilities.invokeAndWait {
+            queue.dispatchEvent(InvocationEvent(component, Runnable {
+                order += "drag start"
+                queue.afterCurrentEvent(MouseWheelEvent(
+                    component, MouseEvent.MOUSE_WHEEL, 0L, 0, 10, 10,
+                    10, 10, 0, false, MouseWheelEvent.WHEEL_UNIT_SCROLL, 1, 0, 0.5,
+                ))
+                // What a nested event loop does: dispatch another event before this one returns.
+                queue.dispatchEvent(InvocationEvent(component, Runnable { order += "nested" }))
+                order += "drag end"
+            }))
+        }
+        assertEquals(listOf("drag start", "nested", "drag end", "wheel"), order)
+    }
+
     @Test
     fun awtTouchMarkerDistinguishesTouchFromMouseAndSecondaryButtons() {
         val field = MouseEvent::class.java.getDeclaredField("causedByTouchEvent").apply { isAccessible = true }
