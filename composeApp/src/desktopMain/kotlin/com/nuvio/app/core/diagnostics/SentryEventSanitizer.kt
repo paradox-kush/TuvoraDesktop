@@ -2,6 +2,7 @@ package com.nuvio.app.core.diagnostics
 
 import io.sentry.SentryEvent
 import io.sentry.protocol.OperatingSystem
+import java.lang.management.ManagementFactory
 
 internal object SentryEventSanitizer {
     val ignoredIssueText = listOf(
@@ -19,6 +20,8 @@ internal object SentryEventSanitizer {
         val osVersion: String?,
         val heapMaxMb: Long,
         val heapUsedMb: Long,
+        /** JVM uptime when the event is sent; dates the memory-pressure snapshot relative to the crash. */
+        val uptimeMs: Long? = null,
     ) {
         companion object {
             fun current(): HostFacts {
@@ -28,6 +31,7 @@ internal object SentryEventSanitizer {
                     osVersion = System.getProperty("os.version"),
                     heapMaxMb = runtime.maxMemory() / MIB,
                     heapUsedMb = (runtime.totalMemory() - runtime.freeMemory()) / MIB,
+                    uptimeMs = runCatching { ManagementFactory.getRuntimeMXBean().uptime }.getOrNull(),
                 )
             }
         }
@@ -36,7 +40,16 @@ internal object SentryEventSanitizer {
     const val HEAP_CONTEXT = "jvm_heap"
     private const val MIB = 1024L * 1024L
 
-    fun sanitize(event: SentryEvent, host: HostFacts = HostFacts.current()): SentryEvent? {
+    /**
+     * [memoryPressure] is the latest snapshot of what filled the heap. It is normally already on the scope; an
+     * OutOfMemoryError gets it here too, whatever its age, so the crash names the cause even when the scope that
+     * held it was rebuilt (crash reports turned off and on).
+     */
+    fun sanitize(
+        event: SentryEvent,
+        host: HostFacts = HostFacts.current(),
+        memoryPressure: MemoryPressureSnapshot? = MemoryPressureMonitor.latest,
+    ): SentryEvent? {
         event.request = null
         event.user = null
         event.serverName = null
@@ -51,8 +64,17 @@ internal object SentryEventSanitizer {
             )
         }
         contexts.put(HEAP_CONTEXT, mapOf("max_mb" to host.heapMaxMb, "used_mb" to host.heapUsedMb))
+        if (memoryPressure != null && isOutOfMemory(event)) {
+            val context = memoryPressure.toContext().toMutableMap()
+            host.uptimeMs?.let { now -> context["age_at_report_s"] = ((now - memoryPressure.uptimeMs) / 1000).coerceAtLeast(0) }
+            contexts.put(MemoryPressureSnapshot.CONTEXT, context)
+        }
         return event
     }
+
+    private fun isOutOfMemory(event: SentryEvent): Boolean =
+        event.exceptions.orEmpty().any { it.type == "OutOfMemoryError" } ||
+            generateSequence(event.throwable) { it.cause }.take(16).any { it is OutOfMemoryError }
 
     private fun shouldDrop(event: SentryEvent): Boolean =
         eventText(event).any { text ->

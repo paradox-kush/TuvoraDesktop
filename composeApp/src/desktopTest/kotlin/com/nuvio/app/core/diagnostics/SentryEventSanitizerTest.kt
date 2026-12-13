@@ -52,4 +52,49 @@ class SentryEventSanitizerTest {
             event.contexts[SentryEventSanitizer.HEAP_CONTEXT],
         )
     }
+
+    private val pressure = MemoryPressureSnapshot(
+        sequence = 1,
+        poolName = "G1 Old Gen",
+        poolUsedAfterGcBytes = 900L * 1024 * 1024,
+        poolMaxBytes = 1024L * 1024 * 1024,
+        heapUsedBytes = 950L * 1024 * 1024,
+        heapMaxBytes = 1024L * 1024 * 1024,
+        uptimeMs = 60_000,
+        histogram = ClassHistogram(listOf(HistogramRow("byte[]", 10, 400L * 1024 * 1024)), 10, 400L * 1024 * 1024),
+        histogramStatus = "ok",
+    )
+
+    // TUVORA-DESKTOP-2: the OOM report must carry the last snapshot, even one older than the throttle window,
+    // and even when the scope that held it was rebuilt (crash reports turned off and on again).
+    @Test
+    fun outOfMemoryReportCarriesTheLatestMemoryPressureSnapshot() {
+        val event = SentryEvent(OutOfMemoryError("Java heap space"))
+        val host = SentryEventSanitizer.HostFacts("Linux", "6.1", 1024, 1020, uptimeMs = 600_000)
+
+        SentryEventSanitizer.sanitize(event, host, memoryPressure = pressure)
+
+        @Suppress("UNCHECKED_CAST")
+        val context = event.contexts[MemoryPressureSnapshot.CONTEXT] as Map<String, Any>
+        assertEquals("G1 Old Gen", context["pool"])
+        assertEquals(540L, context["age_at_report_s"], "how long before the OOM the snapshot was taken")
+    }
+
+    @Test
+    fun otherEventsAreNotGivenASnapshotByTheSanitizer() {
+        val event = SentryEvent(IllegalStateException("boom"))
+
+        SentryEventSanitizer.sanitize(event, SentryEventSanitizer.HostFacts("Linux", "6.1", 1024, 100), pressure)
+
+        assertNull(event.contexts[MemoryPressureSnapshot.CONTEXT])
+    }
+
+    @Test
+    fun outOfMemoryWithoutAnySnapshotIsLeftAlone() {
+        val event = SentryEvent(OutOfMemoryError("Java heap space"))
+
+        SentryEventSanitizer.sanitize(event, SentryEventSanitizer.HostFacts("Linux", "6.1", 1024, 1020), null)
+
+        assertNull(event.contexts[MemoryPressureSnapshot.CONTEXT])
+    }
 }

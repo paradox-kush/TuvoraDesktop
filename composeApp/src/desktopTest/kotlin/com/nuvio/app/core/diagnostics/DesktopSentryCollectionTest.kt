@@ -35,4 +35,11 @@ class DesktopSentryCollectionTest {
 
         assertEquals(0.0, options.tracesSampleRate, "tracing would spend the error quota")
     }
+
+    // Sentry 8 on the JVM defaults to one forked scope per thread: a context or breadcrumb added on one thread
+    // never reached an OutOfMemoryError reported on another (TUVORA-DESKTOP-2). A desktop app has one user.
+    @Test
+    fun scopeIsSharedByEveryThread() {
+        assertEquals(true, configured().isGlobalHubMode, "breadcrumbs and contexts must reach crashes on any thread")
+    }
 }
