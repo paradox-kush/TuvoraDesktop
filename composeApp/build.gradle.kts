@@ -1578,6 +1578,10 @@ compose.desktop {
                 "java.net.http",
                 "jdk.accessibility",
                 "jdk.httpserver",
+                // jdk.jfr: without it the DiagnosticCommand MBean from jdk.management lists only jfrConfigure, so
+                // the memory-pressure class histogram, gcClassHistogram for TUVORA-DESKTOP-2, is missing from the
+                // packaged app. Verified on jlinked Temurin 17.0.19 and 21.0.12; ~0.6 MB jmod. See PackagedRuntimeModulesTest.
+                "jdk.jfr",
                 "jdk.management",
                 "jdk.net",
                 "jdk.security.auth",

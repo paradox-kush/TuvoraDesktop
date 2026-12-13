@@ -36,6 +36,7 @@ object SentryInitializer {
     @Synchronized
     fun close() {
         scope.cancel()
+        MemoryPressureMonitor.uninstall()
         if (Sentry.isEnabled()) {
             Sentry.close()
         }
@@ -45,6 +46,7 @@ object SentryInitializer {
     @Synchronized
     private fun applyEnabled(enabled: Boolean) {
         if (!enabled) {
+            MemoryPressureMonitor.uninstall()
             if (Sentry.isEnabled()) {
                 Sentry.close()
             }
@@ -76,6 +78,8 @@ object SentryInitializer {
             },
         )
         active = true
+        // What fills the heap before an OOM (TUVORA-DESKTOP-2); only while crash reports are on.
+        MemoryPressureMonitor.install()
     }
 
     internal fun configureOptions(
