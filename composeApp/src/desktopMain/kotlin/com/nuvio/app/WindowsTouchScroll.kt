@@ -36,16 +36,20 @@ internal fun installWindowsTouchScroll() {
 // after the current event has finished (avoiding reentrant Compose input), but
 // before the next native event changes the pointer's position or button state.
 //
-// "After the current event" means the OUTERMOST one: a nested event loop (a modal dialog, a
-// SecondaryLoop) dispatches inner events while the outer one is still running, and draining
-// there would hand Compose a wheel event in the middle of the outer event's input/layout pass.
+// "After the current event" means after the event that queued the wheel. A nested event loop (a
+// modal dialog, a SecondaryLoop) dispatches inner events while the outer one is still running, so
+// each wheel is tagged with the dispatch depth it was queued at and drained when a dispatch returns
+// below that depth: a wheel queued by an outer event waits for it (never mid-pass), and a wheel queued
+// inside the modal drains as soon as its own event ends instead of replaying stale after the modal.
 internal class WindowsTouchEventQueue : EventQueue() {
-    private val pending = ArrayDeque<MouseWheelEvent>()
+    private class Pending(val event: MouseWheelEvent, val depth: Int)
+
+    private val pending = ArrayList<Pending>()
     private var depth = 0
 
     fun afterCurrentEvent(event: MouseWheelEvent) {
         check(isDispatchThread())
-        pending.addLast(event)
+        pending += Pending(event, depth)
     }
 
     public override fun dispatchEvent(event: AWTEvent) {
@@ -54,10 +58,12 @@ internal class WindowsTouchEventQueue : EventQueue() {
             super.dispatchEvent(event)
         } finally {
             depth--
-            // Each drained wheel is itself an outermost event (depth 0 -> 1 -> 0 inside the
-            // recursive call), so wheels it queues in turn are drained by that call.
-            if (depth == 0) {
-                while (pending.isNotEmpty()) dispatchEvent(pending.removeFirst())
+            // A drained wheel is dispatched one level deeper, so wheels it queues in turn are drained
+            // by that recursive call when it returns.
+            while (true) {
+                val index = pending.indexOfFirst { it.depth > depth }
+                if (index < 0) break
+                dispatchEvent(pending.removeAt(index).event)
             }
         }
     }
