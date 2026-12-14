@@ -84,6 +84,13 @@ fun main(args: Array<String>) {
     DesktopReliabilityReporter.start()
     applyDesktopRendererPreference()
     SentryInitializer.start()
+    // Windows: a graphics-library load failure (e.g. Windows 8.1, TUVORA-DESKTOP-1) is reported, explained,
+    // and ends the process here, before any service starts in a process that can never show a window.
+    preflightGraphicsLibrary()
+    // Outermost uncaught handler: after the reporters above have recorded an OutOfMemoryError or a stranded
+    // Compose layout, close the app with a message instead of leaving a window that can no longer run
+    // (TUVORA-DESKTOP-3).
+    DesktopFatalErrorExit.install()
     DesktopJnaBootstrap.configure()
     configureDesktopQuickJsLibrary()
     configureDesktopChrome()

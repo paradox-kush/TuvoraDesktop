@@ -28,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /** Everything the shared connection needs from the platform. */
 internal class ConnectionPlatform(
@@ -76,6 +77,9 @@ internal class DefaultChatGptConnection(
         // Bind BEFORE the browser opens, so a fast redirect can never miss us.
         val callback = platform.loopback.bind().getOrElse { return fail(ConnectionError.SignIn.PortInUse) }
         val query = try {
+            // Let the listener settle first (Android: its keep-alive goes foreground before the browser backgrounds
+            // the app). Bounded: a listener that never reports ready must not block sign-in.
+            withTimeoutOrNull(LISTENER_READY_WAIT) { callback.ready() }
             if (!platform.browser.open(attempt.url)) return fail(ConnectionError.SignIn.BrowserUnavailable)
             withTimeoutOrNull(signInWait) { callback.await() } ?: return fail(ConnectionError.SignIn.TimedOut)
         } finally {
@@ -226,3 +230,6 @@ internal object CredentialHandover {
         )
     }
 }
+
+/** How long sign-in waits for the loopback listener to be ready before opening the browser anyway. */
+internal val LISTENER_READY_WAIT = 3.seconds

@@ -28,6 +28,7 @@ import com.nuvio.app.features.recordings.api.SeriesRule
 import io.ktor.util.date.GMTDate
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -80,6 +81,13 @@ class RecordingsRepository(
     private var doc = RecordingsDocument()
     private var ledger = RecordingFireLedger()
     private val running = HashMap<String, Job>()
+
+    /** Stops by the operating system in flight, by schedule id: the run's cancellation ends with this problem ([stopForSystem]). */
+    private val systemStops = HashMap<String, SystemStop>()
+
+    private class SystemStop(val problem: RecordingProblem) {
+        val done = CompletableDeferred<FireResult>()
+    }
 
     private val _state = MutableStateFlow(RecordingsState())
     override val state: StateFlow<RecordingsState> = _state.asStateFlow()
@@ -502,11 +510,61 @@ class RecordingsRepository(
 
     override suspend fun fire(scheduleId: String, nowMs: Long): FireResult {
         val begin = locked(nowMs) { beginLocked(scheduleId, nowMs) }
-        val run = when (begin) {
-            is Begin.Finished -> return begin.result
-            is Begin.Go -> begin.run
+        return when (begin) {
+            is Begin.Finished -> begin.result
+            is Begin.Go -> settlingSystemStop(scheduleId) { runSave(begin.run, nowMs) }
         }
-        return runSave(run, nowMs)
+    }
+
+    /**
+     * Runs a capture and, however it ends, answers a [stopForSystem] that is waiting on it (a capture that finished on
+     * its own just before the stop landed answers with its own result), so the caller never waits forever.
+     * Shared with NuvioMobile (Android's dataSync limit); Desktop never stops a capture this way, but the shared
+     * repository logic stays identical.
+     */
+    private suspend fun settlingSystemStop(scheduleId: String, run: suspend () -> FireResult): FireResult {
+        var result: FireResult? = null
+        try {
+            return run().also { result = it }
+        } finally {
+            withContext(NonCancellable) {
+                val stop = mutex.withLock { systemStops.remove(scheduleId) }
+                if (stop != null) stop.done.complete(result ?: FireResult.Failed(stop.problem))
+            }
+        }
+    }
+
+    override suspend fun stopForSystem(scheduleId: String, problem: RecordingProblem): FireResult {
+        val now = clock()
+        var notStarted: FireResult? = null
+        val inFlight: Pair<Job, SystemStop>? = mutex.withLock {
+            if (!loaded) loadLocked(now)
+            val job = running[scheduleId]
+            if (job == null) {
+                notStarted = failNotStartedLocked(scheduleId, problem, now)
+                null
+            } else {
+                job to systemStops.getOrPut(scheduleId) { SystemStop(problem) }
+            }
+        }
+        if (inFlight == null) return notStarted ?: FireResult.NotFound
+        val (job, stop) = inFlight
+        // The run's cancellation handler sees the entry in [systemStops] and ends it with [problem], not as a user cancel.
+        job.cancel(CancellationException("stopped by the system: $problem"))
+        return stop.done.await()
+    }
+
+    /** The capture never began: a FAILED row with Retry. Anything an earlier attempt left on disk stays for that retry. */
+    private suspend fun failNotStartedLocked(scheduleId: String, problem: RecordingProblem, nowMs: Long): FireResult {
+        val schedule = doc.scheduleValues.firstOrNull { it.id == scheduleId } ?: return FireResult.NotFound
+        val token = when (val claim = ledger.claim(scheduleId, elapsedMs())) {
+            is RecordingFireLedger.Claim.Claimed -> claim.token
+            RecordingFireLedger.Claim.AlreadyRunning, RecordingFireLedger.Claim.AlreadyDone -> return FireResult.AlreadyHandled
+        }
+        ledger.release(token, FireOutcome.FAILED, problem)
+        terminalRow(schedule, problem, nowMs, target = null)
+        commit()
+        return FireResult.Failed(problem)
     }
 
     private suspend fun beginLocked(scheduleId: String, nowMs: Long): Begin {
@@ -619,6 +677,15 @@ class RecordingsRepository(
         val outcome: SaveOutcome = try {
             withContext(run.cancelJob) { saver.save(run.request, progress) }
         } catch (e: CancellationException) {
+            val stop = withContext(NonCancellable) { mutex.withLock { systemStops[run.schedule.id] } }
+            if (stop != null) {
+                val result = withContext(NonCancellable) {
+                    mutex.withLock { finishSystemStopped(run, stop.problem, nowMs + mark.elapsedNow().inWholeMilliseconds) }
+                }
+                stop.done.complete(result)
+                if (!currentCoroutineContext().isActive) throw e
+                return result
+            }
             if (currentCoroutineContext().isActive) {
                 // Only our own job was cancelled: that is the user's cancel().
                 withContext(NonCancellable) { mutex.withLock { finishCancelled(run) } }
@@ -690,6 +757,21 @@ class RecordingsRepository(
         }
         commit()
         return FireResult.Saved
+    }
+
+    /**
+     * The operating system ended a catch-up save ([stopForSystem]): a FAILED row naming why, with Retry (a partial
+     * archive download is not a playable recording, and Retry saves it again). A save that had just finished is kept.
+     */
+    private suspend fun finishSystemStopped(run: Run, problem: RecordingProblem, nowMs: Long): FireResult {
+        running.remove(run.schedule.id)
+        val partial = files.sizeOf(partPath(run.targetPath))
+        val finishedBytes = files.sizeOf(run.targetPath)
+        if (partial == 0L && finishedBytes > 0L) return finishDone(run, SaveOutcome.Done(finishedBytes), nowMs, 0L)
+        ledger.release(run.token, FireOutcome.FAILED, problem)
+        terminalRow(run.schedule, problem, nowMs, run.targetPath)
+        commit()
+        return FireResult.Failed(problem)
     }
 
     private suspend fun finishCancelled(run: Run) {
