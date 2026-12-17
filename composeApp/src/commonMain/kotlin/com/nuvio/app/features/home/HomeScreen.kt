@@ -1,11 +1,10 @@
 package com.nuvio.app.features.home
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -50,6 +49,7 @@ import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.heroStretchOverscroll
 import com.nuvio.app.core.ui.rememberHeroStretchState
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
+import com.nuvio.app.core.ui.verticalBarWidth
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.features.addons.AddonRepository
@@ -77,8 +77,11 @@ import com.nuvio.app.features.home.components.homeAnnouncementItemTopInset
 import com.nuvio.app.features.home.components.homeAnnouncementTopInset
 import com.nuvio.app.features.home.components.HomeContinueWatchingSection
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
+import com.nuvio.app.features.home.components.HomeBackdrop
+import com.nuvio.app.features.home.components.rememberHomeBackdrop
 import com.nuvio.app.features.home.components.HomeHeroReservedSpace
 import com.nuvio.app.features.home.components.HomeHeroSection
+import com.nuvio.app.features.home.components.HomeHeroTransition
 import com.nuvio.app.features.home.components.HomeSkeletonHero
 import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.features.home.components.ContinueWatchingLayout
@@ -149,6 +152,9 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
+internal expect fun ProvideHomePrefetch(content: @Composable () -> Unit)
+
+@Composable
 fun HomeScreen(
     modifier: Modifier = Modifier,
     topChromePadding: Dp? = null,
@@ -162,7 +168,7 @@ fun HomeScreen(
     continueWatchingDisintegrationRequest: DisintegrationRequest<String>? = null,
     onFolderClick: ((collectionId: String, folderId: String) -> Unit)? = null,
     onCollectionClick: ((collectionId: String) -> Unit)? = null,
-    onFirstCatalogRendered: (() -> Unit)? = null,
+    onInitialContentRendered: (() -> Unit)? = null,
     onOpenSportsTab: () -> Unit = {},
     onPlaySportsChannel: (String) -> Unit = {},
     onPlaySportsReplay: (com.nuvio.app.core.contracts.SportsReplay) -> Unit = {},
@@ -995,13 +1001,6 @@ fun HomeScreen(
     val addonManifestsLoading = addonSignals.manifestsLoading
     val addonManifestErrorMessage = addonSignals.manifestErrorMessage
     val isResolvingHeroSources = addonManifestsLoading || homeUiState.isLoading
-    var firstCatalogReported by remember { mutableStateOf(false) }
-
-    LaunchedEffect(homeUiState.sections.firstOrNull()?.key, onFirstCatalogRendered) {
-        if (firstCatalogReported || homeUiState.sections.isEmpty()) return@LaunchedEffect
-        firstCatalogReported = true
-        onFirstCatalogRendered?.invoke()
-    }
 
     val visibleCollections = remember(collections) {
         collections.filter { it.folders.isNotEmpty() }
@@ -1075,6 +1074,21 @@ fun HomeScreen(
         addonManifestsLoading = addonManifestsLoading,
         homeCatalogLoading = homeUiState.isLoading,
     )
+    // Fork: a source-contributed row (a media server) is renderable content even with no add-on: only an
+    // EMPTY Home is the no-sources Home (HomeNoAddonsCardPolicy), for both the card and upstream's startup wait.
+    val showNoSources = isNoAddonsHome(
+        hasActiveAddons,
+        hasRenderableCollectionRows,
+        homeUiState.sections.isNotEmpty() || hasServerLibraries,
+    )
+    val initialContentReady = hasRenderableHomeRows || (showNoSources && !isInitialHomeContentLoading)
+    var initialContentReported by remember { mutableStateOf(false) }
+
+    LaunchedEffect(initialContentReady, onInitialContentRendered) {
+        if (initialContentReported || !initialContentReady) return@LaunchedEffect
+        initialContentReported = true
+        onInitialContentRendered?.invoke()
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val homeSectionPadding = homeSectionHorizontalPaddingForWidth(maxWidth.value)
@@ -1206,11 +1220,22 @@ fun HomeScreen(
             topChromePadding
         }
 
+        val sidebarWidth = if (isDesktop && showHeroSlot) verticalBarWidth() else 0.dp
+        val backdrop = if (isDesktop && showHeroSlot && homeUiState.heroItems.isNotEmpty()) {
+            rememberHomeBackdrop(homeUiState.heroItems, posterCardStyle.homeBackgroundMode)
+        } else {
+            null
+        }
         NuvioScreen(
-            modifier = Modifier.fillMaxSize().then(heroStretchModifier),
+            modifier = Modifier
+                .fillMaxSize()
+                .nuvioHorizontalScrollBleed(PaddingValues(start = sidebarWidth))
+                .then(heroStretchModifier),
             horizontalPadding = 0.dp,
+            startPadding = sidebarWidth,
             topPadding = effectiveTopPadding,
             listState = homeListState,
+            backdrop = { if (backdrop != null) HomeBackdrop(backdrop, homeListState) },
         ) {
             val homeSectionSlots = HomeSectionSlots()
             if (!heroPinnedTop && announcementSection != null && showAnnouncement) {
@@ -1242,11 +1267,9 @@ fun HomeScreen(
                                 onHeightChanged = { announcementHeightPx = it },
                             )
                         }
-                        Crossfade(
-                            targetState = showHeroSkeleton,
+                        HomeHeroTransition(
+                            loading = showHeroSkeleton,
                             modifier = Modifier.nuvioHorizontalScrollBleed(LocalVerticalBarPadding.current),
-                            animationSpec = tween(320),
-                            label = "HomeHeroLoading",
                         ) { isLoading ->
                             when {
                                 isLoading -> HomeSkeletonHero(
@@ -1258,6 +1281,7 @@ fun HomeScreen(
 
                                 homeUiState.heroItems.isNotEmpty() -> HomeHeroSection(
                                     items = homeHeroState.items,
+                                    backdrop = backdrop,
                                     modifier = Modifier,
                                     viewportHeight = heroViewportHeight,
                                     mobileBelowSectionHeightHint = mobileHeroBelowSectionHeightHint,
@@ -1333,11 +1357,7 @@ fun HomeScreen(
                 }
 
                 // A source-contributed row (a media server) is renderable content even with no add-on: only an EMPTY Home gets the no-addons card.
-                isNoAddonsHome(
-                    hasActiveAddons,
-                    hasRenderableCollectionRows,
-                    homeUiState.sections.isNotEmpty() || hasServerLibraries,
-                ) -> {
+                showNoSources -> {
                     if (addonManifestErrorMessage != null || noAddonsCard != HomeNoAddonsCard.None) item(key = "home_empty", contentType = "empty") {
                         when {
                             networkStatusUiState.isOfflineLike && addonManifestErrorMessage != null -> {

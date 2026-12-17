@@ -20,8 +20,8 @@ androidx-savedstate = "1.4.0"
 androidx-work = "2.10.3"
 androidx-testExt = "1.3.0"
 composeMultiplatform = "1.13.0"
+compottie = "2.3.3"
 coil = "3.6.3"
-compottie = "2.1.0"
 kermit = "2.0.5"
 junit = "4.13.2"
 kotlin = "2.4.10"
@@ -81,6 +81,7 @@ compose-materialRipple = { module = "org.jetbrains.compose.material:material-rip
 compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composeMultiplatform" }
 compose-uiTest = { module = "org.jetbrains.compose.ui:ui-test", version.ref = "composeMultiplatform" }
 compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "composeMultiplatform" }
+compottie-lite = { module = "io.github.alexzhirkevich:compottie-lite", version.ref = "compottie" }
 compose-uiToolingPreview = { module = "org.jetbrains.compose.ui:ui-tooling-preview", version.ref = "composeMultiplatform" }
 compottie = { module = "io.github.alexzhirkevich:compottie", version.ref = "compottie" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }

@@ -18,7 +18,7 @@ class NativePlayerTlsVerifyTest {
         val created = CountDownLatch(verify.size)
         val controller = NativePlayerController(
             host = NativePlayerHost(),
-            nativeCreate = { _, source, _, _, _, _, _, _, _, _, _ ->
+            nativeCreate = { _, source, _, _, _, _, _, _, _, _, _, _ ->
                 events += "create:$source"
                 created.countDown()
                 41L
@@ -64,7 +64,7 @@ class NativePlayerTlsVerifyTest {
         val created = java.util.concurrent.Semaphore(0)
         val controller = NativePlayerController(
             host = NativePlayerHost(),
-            nativeCreate = { _, source, _, _, _, _, _, _, _, _, _ ->
+            nativeCreate = { _, source, _, _, _, _, _, _, _, _, _, _ ->
                 events += "create:$source"
                 created.release()
                 41L
@@ -106,7 +106,7 @@ class NativePlayerTlsVerifyTest {
         val created = java.util.concurrent.Semaphore(0)
         val controller = NativePlayerController(
             host = NativePlayerHost(),
-            nativeCreate = { _, source, _, _, _, positionMs, _, _, _, _, _ ->
+            nativeCreate = { _, source, _, _, _, positionMs, _, _, _, _, _, _ ->
                 events += "create:$source@$positionMs"
                 created.release()
                 41L

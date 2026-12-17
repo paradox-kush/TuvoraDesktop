@@ -16,6 +16,8 @@ import com.nuvio.app.navigation.AppRoute
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.setUnhandledExceptionHook
 import platform.Foundation.NSProcessInfo
+import com.nuvio.app.navigation.LibraryToolbarItem
+import com.nuvio.app.navigation.LocalLibraryToolbarItem
 import platform.UIKit.UIColor
 import platform.UIKit.UIViewController
 
@@ -69,17 +71,20 @@ fun ScreenViewController(
     onActivate: (String) -> Unit,
     verticalBar: VerticalBar,
     hinge: Hinge,
+    libraryToolbarItem: LibraryToolbarItem,
 ): UIViewController = nuvioComposeViewController(verticalBar, hinge) {
-    App(
-        initialRoute = route,
-        useNativeNavigation = true,
-        ownsAppRuntime = false,
-        bypassAppGate = true,
-        onNavigate = onNavigate,
-        onGoBack = onGoBack,
-        onReplace = onReplace,
-        onActivate = { tab -> onActivate(tab.name) },
-    )
+    CompositionLocalProvider(LocalLibraryToolbarItem provides libraryToolbarItem) {
+        App(
+            initialRoute = route,
+            useNativeNavigation = true,
+            ownsAppRuntime = false,
+            bypassAppGate = true,
+            onNavigate = onNavigate,
+            onGoBack = onGoBack,
+            onReplace = onReplace,
+            onActivate = { tab -> onActivate(tab.name) },
+        )
+    }
 }
 
 private fun nuvioComposeViewController(

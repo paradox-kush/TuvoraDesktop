@@ -522,7 +522,9 @@ internal fun StreamDestination(
                 sourceFromLinkCache = true,
                 sourceAutoSelected = true,
             )
-            if (externalPlaybackReady && cached.clearKeys == null) {
+            if (externalPlaybackReady && cached.clearKeys == null &&
+                playerSettings.canOpenExternally(playerLaunch.sourceHeaders)
+            ) {
                 openExternalPlayback(playerLaunch)
                 StreamsRepository.cancelLoading()
                 StreamsRepository.setOverlayVisible(false)
@@ -760,7 +762,9 @@ internal fun StreamDestination(
             stream = stream,
             sourceAutoSelected = true,
         )
-        if (ExternalPlayerAvailability.routeExternally(stream, externalPlaybackReady)) {
+        if (ExternalPlayerAvailability.routeExternally(stream, externalPlaybackReady) &&
+            playerSettings.canOpenExternally(playerLaunch.sourceHeaders)
+        ) {
             openExternalPlayback(playerLaunch)
             StreamsRepository.consumeAutoPlay()
             StreamsRepository.cancelLoading()
@@ -1057,7 +1061,12 @@ internal fun StreamDestination(
             stream = stream,
         )
 
-        if (externalPlayerSupported && ExternalPlayerAvailability.routeExternally(stream, externalPlaybackReady, forceExternal, forceInternal)) {
+        // External players cannot be handed ClearKey keys or media-server sessions (ExternalPlayerAvailability),
+        // nor request headers the chosen desktop player cannot pass on (upstream 9c1424f10).
+        if (externalPlayerSupported &&
+            ExternalPlayerAvailability.routeExternally(stream, externalPlaybackReady, forceExternal, forceInternal) &&
+            playerSettings.canOpenExternally(playerLaunch.sourceHeaders)
+        ) {
             streamRouteScope.launch {
                 openExternalPlayback(playerLaunch)
                 StreamsRepository.cancelLoading()

@@ -156,7 +156,10 @@ class XtreamLargeCatalogStreamingTest {
         // cap is refused up front, so nothing is allocated and nothing is downloaded.
         val base = serve { exchange ->
             exchange.sendResponseHeaders(200, 64L * 1024 * 1024)
-            // deliberately never written — the guard must fire on the header alone
+            // deliberately never written — the guard must fire on the header alone. Flush the header and hold the
+            // connection open a moment: JDK 25's HttpServer otherwise drops it on close before the client reads it.
+            exchange.responseBody.flush()
+            Thread.sleep(1_000)
         }
 
         val err = runCatching { runBlocking { httpGetText("$base/player_api.php") } }.exceptionOrNull()

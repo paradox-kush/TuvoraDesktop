@@ -1867,7 +1867,7 @@ object WatchProgressRepository {
         )
     }
 
-    private fun accountScopeSnapshot(): CoroutineScope = synchronized(accountScopeLock) {
+    internal fun accountScopeSnapshot(): CoroutineScope = synchronized(accountScopeLock) {
         accountScope
     }
 

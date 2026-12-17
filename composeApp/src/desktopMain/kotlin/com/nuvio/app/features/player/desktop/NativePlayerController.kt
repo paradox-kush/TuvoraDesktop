@@ -10,7 +10,6 @@ import com.nuvio.app.core.telemetry.api.TelemetryAccess
 import com.nuvio.app.features.player.AudioOnlyFallbackPolicy
 import com.nuvio.app.features.player.LivePlaybackStartupPolicy
 import com.nuvio.app.features.player.LiveSeekWindow
-import com.nuvio.app.features.player.MpvExternalAudio
 import com.nuvio.app.features.player.MpvLiveCache
 import com.nuvio.app.features.player.PlayerControlAddonSubtitleItem
 import com.nuvio.app.features.player.PlayerControlEpisodeItem
@@ -51,6 +50,7 @@ import com.nuvio.app.features.player.VideoZoom
 import com.nuvio.app.features.player.VideoZoomPolicy
 import com.nuvio.app.features.player.SubtitleTrack
 import com.nuvio.app.features.player.inferForcedSubtitleTrack
+import com.nuvio.app.features.player.resumeStartFraction
 import com.nuvio.app.features.player.subtitleFormatBadgeForCodec
 import com.nuvio.app.features.player.toStorageHexString
 import kotlinx.serialization.Serializable
@@ -77,6 +77,7 @@ internal typealias NativePlayerCreate = (
     String,
     Boolean,
     Long,
+    Float,
     String,
     Int,
     Boolean,
@@ -85,7 +86,7 @@ internal typealias NativePlayerCreate = (
 ) -> Long
 
 internal val defaultNativePlayerCreate: NativePlayerCreate = { target, source, headers, lavfOptions, playWhenReady, positionMs,
-                                                 controlsPageUrl, decoderPriority, rtxVsr, rtxHdr, sink ->
+                                                 progressFraction, controlsPageUrl, decoderPriority, rtxVsr, rtxHdr, sink ->
     NativePlayerBridge.ensureLoaded()
     NativePlayerBridge.create(
         hostViewPtr = target.viewPtr,
@@ -99,6 +100,7 @@ internal val defaultNativePlayerCreate: NativePlayerCreate = { target, source, h
         lavfOptions = lavfOptions,
         playWhenReady = playWhenReady,
         initialPositionMs = positionMs,
+        initialProgressFraction = progressFraction,
         controlsPageUrl = controlsPageUrl,
         decoderPriority = decoderPriority,
         nvidiaRtxSuperResolutionEnabled = rtxVsr,
@@ -128,10 +130,6 @@ internal class NativePlayerController(
     // Same shape as applyTlsVerify: a test controller must not load the native library.
     private val applyStreamLavfOptions: (String) -> Unit =
         if (nativeCreate === defaultNativePlayerCreate) { options -> NativePlayerBridge.setStreamLavfOptionsForNextCreateSafely(options) } else { _ -> },
-    // Extra `loadfile` per-file options for the next create (a split source's separate audio, MpvExternalAudio).
-    // Same shape as applyTlsVerify: a test controller must not load the native library.
-    private val applyLoadfileOptions: (String) -> Unit =
-        if (nativeCreate === defaultNativePlayerCreate) { options -> NativePlayerBridge.setLoadfileOptionsForNextCreateSafely(options) } else { _ -> },
     private val isHostDisplayable: () -> Boolean = { host.isDisplayable },
     private val resolveHostView: () -> NativePlayerHostTarget = { AwtNativeViewResolver.resolveNativePlayerHost(host) },
     private val createWaitTimeoutMs: Long = 5_000L,
@@ -258,6 +256,7 @@ internal class NativePlayerController(
         lavfOptions: String = "",
         playWhenReady: Boolean,
         initialPositionMs: Long,
+        initialProgressFraction: Float? = null,
         decoderPriority: Int,
         nvidiaRtxSuperResolutionEnabled: Boolean,
         // false = an IPTV panel source (PlaybackTlsPolicy.PermissivePanel): its certificate is not verified, as before.
@@ -266,6 +265,7 @@ internal class NativePlayerController(
         streamLavfOptions: String? = null,
         nvidiaRtxHdrEnabled: Boolean = false,
         // A split source's separate audio (a YouTube trailer's adaptive audio); null = the source carries its own.
+        // Upstream 39ef2d9ef: it opens with the video as one EDL source (mpvPlaybackSource).
         sourceAudioUrl: String? = null,
         disableAudio: Boolean = false,
         onError: (String?) -> Unit,
@@ -286,6 +286,7 @@ internal class NativePlayerController(
         attachSource(
             PendingSource(
                 sourceUrl = sourceUrl,
+                sourceAudioUrl = sourceAudioUrl,
                 headerLines = sentHeaders.toHeaderLines(),
                 lavfOptions = lavfOptions,
                 requestedHeaders = requestedHeaders,
@@ -293,12 +294,12 @@ internal class NativePlayerController(
                 userAgentRetried = false,
                 playWhenReady = playWhenReady,
                 initialPositionMs = initialPositionMs.coerceAtLeast(0L),
+                initialProgressFraction = initialProgressFraction,
                 decoderPriority = decoderPriority,
                 nvidiaRtxSuperResolutionEnabled = nvidiaRtxSuperResolutionEnabled,
                 tlsVerify = tlsVerify,
                 streamLavfOptions = streamLavfOptions,
                 nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
-                audioUrl = sourceAudioUrl,
                 disableAudio = disableAudio,
                 onError = onError,
             )
@@ -487,14 +488,7 @@ internal class NativePlayerController(
                 if (!releaseRequested && pendingSource === pending) pending.onError(error.message)
                 return
             }
-        val resolvedSource = if (pending.sourceUrl.startsWith("file:", ignoreCase = true)) {
-            runCatching { java.io.File(java.net.URI(pending.sourceUrl)).absolutePath }.getOrElse {
-                val stripped = pending.sourceUrl.replaceFirst(Regex("^file:/{1,3}", RegexOption.IGNORE_CASE), "")
-                runCatching { java.net.URLDecoder.decode(stripped, "UTF-8") }.getOrDefault(stripped)
-            }
-        } else {
-            pending.sourceUrl
-        }
+        val resolvedSource = mpvPlaybackSource(pending.sourceUrl, pending.sourceAudioUrl)
 
         // Native create blocks until the player's own UI thread finishes initialising, and that
         // thread creates child windows of the AWT host, which needs the EDT to keep pumping
@@ -507,10 +501,6 @@ internal class NativePlayerController(
                     applyTlsVerify(pending.tlsVerify)
                     // Set before EVERY create (empty = defaults), so a previous source's value never leaks.
                     applyStreamLavfOptions(pending.streamLavfOptions.orEmpty())
-                    // Also before EVERY create: the separate audio rides the loadfile, never a later audio-add.
-                    applyLoadfileOptions(
-                        MpvExternalAudio.loadOption(pending.audioUrl).orEmpty(),
-                    )
                     nativeCreate(
                         hostTarget,
                         resolvedSource,
@@ -518,6 +508,7 @@ internal class NativePlayerController(
                         pending.lavfOptions,
                         pending.playWhenReady,
                         pending.initialPositionMs,
+                        pending.initialProgressFraction.resumeStartFraction(pending.initialPositionMs) ?: 0f,
                         controlsPageUrl(),
                         pending.decoderPriority,
                         pending.nvidiaRtxSuperResolutionEnabled,
@@ -562,6 +553,7 @@ internal class NativePlayerController(
                         // Fork: macOS hosts the player in a bounded child of the window view — size
                         // it to the Canvas now that the handle exists.
                         updateNativeHostBounds()
+                        DesktopPlayerPictureInPicture.onSurfaceCreated(this)
                         applyRememberedVolume()
                         updateControls(controlsState)
                         setResizeMode(rememberedResizeMode)
@@ -1448,7 +1440,7 @@ internal class NativePlayerController(
             tlsVerify = pending.tlsVerify,
             streamLavfOptions = pending.streamLavfOptions,
             nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
-            sourceAudioUrl = pending.audioUrl,
+            sourceAudioUrl = pending.sourceAudioUrl,
             disableAudio = pending.disableAudio,
             onError = pending.onError,
         )
@@ -1473,6 +1465,7 @@ internal class NativePlayerController(
             lavfOptions = pending.lavfOptions,
             playWhenReady = pending.playWhenReady,
             initialPositionMs = positionMs.coerceAtLeast(0L),
+            initialProgressFraction = pending.initialProgressFraction,
             decoderPriority = pending.decoderPriority,
             nvidiaRtxSuperResolutionEnabled = pending.nvidiaRtxSuperResolutionEnabled,
             tlsVerify = pending.tlsVerify,
@@ -1487,10 +1480,12 @@ internal class NativePlayerController(
         val pending = pendingSource ?: return
         attach(
             sourceUrl = pending.sourceUrl,
+            sourceAudioUrl = pending.sourceAudioUrl,
             sourceHeaders = pending.requestedHeaders,
             lavfOptions = pending.lavfOptions,
             playWhenReady = pending.playWhenReady,
             initialPositionMs = pending.initialPositionMs,
+            initialProgressFraction = pending.initialProgressFraction,
             decoderPriority = pending.decoderPriority,
             nvidiaRtxSuperResolutionEnabled = pending.nvidiaRtxSuperResolutionEnabled,
             // The re-created player must open the same way: a panel source stays unverified, a reconnect of a
@@ -1498,7 +1493,6 @@ internal class NativePlayerController(
             tlsVerify = pending.tlsVerify,
             streamLavfOptions = pending.streamLavfOptions,
             nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
-            sourceAudioUrl = pending.audioUrl,
             // A video-only player stays video-only on retry (its audio already failed to initialise).
             disableAudio = pending.disableAudio,
             onError = pending.onError,
@@ -1851,6 +1845,7 @@ private fun Int.toHexByte(): String {
 
 private data class PendingSource(
     val sourceUrl: String,
+    val sourceAudioUrl: String?,
     val headerLines: List<String>,
     val requestedHeaders: Map<String, String>,
     val fallbackFromHostCache: Boolean,
@@ -1858,12 +1853,12 @@ private data class PendingSource(
     val lavfOptions: String,
     val playWhenReady: Boolean,
     val initialPositionMs: Long,
+    val initialProgressFraction: Float?,
     val decoderPriority: Int,
     val nvidiaRtxSuperResolutionEnabled: Boolean,
     val tlsVerify: Boolean,
     val streamLavfOptions: String?,
     val nvidiaRtxHdrEnabled: Boolean,
-    val audioUrl: String?,
     val disableAudio: Boolean = false,
     val onError: (String?) -> Unit,
 ) {

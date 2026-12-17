@@ -139,6 +139,8 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         lockedOverlayVisible = false
         credentialRefreshJob?.cancel()
         credentialRefreshJob = null
+        sourceFallbackJob?.cancel()
+        usenetFallbackJob?.cancel()
         // NOTE: do NOT reset the credential-refresh counter here. This effect fires on the refresh's
         // OWN source swap (activeSourceUrl changes to the fresh link), and resetting the counter here
         // is exactly what let a short-TTL Stalker link re-mint forever. The counter is re-armed only on
@@ -583,6 +585,7 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
         errorMessage,
     ) {
         if (
+            isDesktop ||
             !controlsVisible ||
             isScrubbingTimeline ||
             !playbackSnapshot.isPlaying ||
@@ -1108,6 +1111,7 @@ internal fun PlayerScreenRuntime.removeFailedStreamFromCache() {
  * Each failed URL is refreshed at most once.
  */
 internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(message: String?): Boolean {
+    if (sourceReplacementInProgress) return true
     if (ServerStreams.isServerSourceId(activeProviderAddonId)) return retryServerSourceAfterError(message)
     val streamProvider = com.nuvio.app.core.contracts.StreamSourceAccess.current()
     val failedUrl = activeSourceUrl
@@ -1178,7 +1182,7 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(message: String
     controlsVisible = !playerControlsLocked
 
     credentialRefreshJob = scope.launch {
-        try {
+        val stream = try {
             var refreshedStream: StreamItem? = null
             if (matchedSourceId != null) {
                 // TMDB-matched iptv stream: PlayerStreamsRepository has no xtream-match lane to poll,
@@ -1240,91 +1244,92 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(message: String
                 }
             }
 
-            val candidate = refreshedStream
-            if (candidate == null) {
-                iptvRefreshLog.w { "no replacement stream found — surfacing the original error" }
-                showErrorUnlessSourceFallback(message)
-                return@launch
-            }
-            // Debrid links are always requested anew; a prepared or in-memory one may be the expired link.
-            val unresolved = if (candidate.debridResolved) candidate.copy(url = null, debridResolved = false) else candidate
-            val stream = when (
+            refreshedStream?.let { candidate ->
+                // Debrid links are always requested anew; a prepared or in-memory one may be the expired link.
+                val unresolved = if (candidate.debridResolved) candidate.copy(url = null, debridResolved = false) else candidate
                 val resolved = DirectDebridPlaybackResolver.resolveToPlayableStream(
                     stream = unresolved,
                     season = season,
                     episode = episode,
                     forceRefresh = true,
                 )
-            ) {
-                is DirectDebridPlayableResult.Success -> resolved.stream
-                else -> {
-                    showErrorUnlessSourceFallback(message)
-                    return@launch
-                }
+                (resolved as? DirectDebridPlayableResult.Success)?.stream
             }
-
-            // A matched-lane Stalker candidate is DEFERRED ("stalker-deferred:…") — listing never
-            // mints. The refresh must hand the engine a REAL url, and it forces the mint: a
-            // static-cmd verdict here would rebuild the very URL that just died.
-            val refreshedUrl = stream.playableDirectUrl?.let { candidate ->
-                if (streamProvider.isDeferredUrl(candidate)) {
-                    runCatchingUnlessCancelled {
-                        streamProvider.resolveDeferredUrl(candidate, forceMint = true)
-                    }.getOrNull()
-                } else {
-                    candidate
-                }
-            }
-            if (refreshedUrl.isNullOrBlank() || refreshedUrl == failedUrl) {
-                iptvRefreshLog.w { "replacement URL unusable (blank=${refreshedUrl.isNullOrBlank()} sameAsFailed=${refreshedUrl == failedUrl})" }
-                showErrorUnlessSourceFallback(message)
-                return@launch
-            }
-            iptvRefreshLog.i { "recovered with a fresh link, resuming at ${savedPositionMs}ms" }
-
-            if (playerSettingsUiState.streamReuseLastLinkEnabled) {
-                saveDirectStreamForReuse(stream, refreshedUrl, currentVideoId, season, episode)
-            }
-            // Upstream (source fallback): the recovered link replaces the auto-selected one in place, so a later
-            // failure still falls back from the right source; the identity/filename/subtitles follow the stream.
-            if (activeSourceUrl == autoSelectedSourceUrl) autoSelectedSourceUrl = refreshedUrl
-            externalSubtitles = stream.externalSubtitles
-            activeSourceIdentityKey = stream.playerSourceIdentityKey() ?: activeSourceIdentityKey
-            activeSourceFilename = stream.behaviorHints.filename
-            flushWatchProgress()
-            stopActiveP2pStream()
-            activeSourceUrl = refreshedUrl
-            activeSourceAudioUrl = null
-            // B259: a freshly minted deferred (Stalker) link opens with the headers its host gets, not the listing's.
-            val headerHints = (if (streamProvider.isDeferredUrl(stream.playableDirectUrl)) streamProvider.withMintedUrl(stream, refreshedUrl) else stream)
-                .behaviorHints.proxyHeaders
-            activeSourceHeaders = sanitizePlaybackHeaders(headerHints?.request)
-            activeSourceResponseHeaders = sanitizePlaybackResponseHeaders(headerHints?.response)
-            activeStreamType = stream.streamType
-            activeStreamTitle = stream.streamLabel
-            activeStreamSubtitle = stream.streamSubtitle
-            activeStreamFilename = streamPlaybackFilename(stream, refreshedUrl)
-            activeProviderName = stream.addonName
-            activeProviderAddonId = stream.addonId
-            activeStream = stream
-            currentStreamBingeGroup = stream.behaviorHints.bingeGroup
-            activeSubtitleExtras = SubtitleRequestExtras.from(stream.behaviorHints, refreshedUrl)
-            currentStreamFilename = stream.behaviorHints.filename
-            currentStreamInfoHash = stream.infoHash
-            activeInitialPositionMs = savedPositionMs
-            activeInitialProgressFraction = swapStart.progressFraction
-            showSourcesPanel = false
-            controlsVisible = true
         } finally {
             // Upstream: always release the sources loader, even when the refresh bails out early.
             PlayerStreamsRepository.stopSourcesLoading()
         }
+        // Upstream 59767857b: a source the user (or another recovery) switched to meanwhile wins, and the
+        // job clears itself before handing over so source fallback is not held back by sourceReplacementInProgress.
+        if (activeSourceUrl != failedUrl) return@launch
+        if (stream == null) {
+            iptvRefreshLog.w { "no replacement stream found — surfacing the original error" }
+            credentialRefreshJob = null
+            showErrorUnlessSourceFallback(message)
+            return@launch
+        }
+        // A matched-lane Stalker candidate is DEFERRED ("stalker-deferred:…") — listing never
+        // mints. The refresh must hand the engine a REAL url, and it forces the mint: a
+        // static-cmd verdict here would rebuild the very URL that just died.
+        val refreshedUrl = stream.playableDirectUrl?.let { candidate ->
+            if (streamProvider.isDeferredUrl(candidate)) {
+                runCatchingUnlessCancelled {
+                    streamProvider.resolveDeferredUrl(candidate, forceMint = true)
+                }.getOrNull()
+            } else {
+                candidate
+            }
+        }
+        // The forced mint suspends: a source switched to meanwhile still wins.
+        if (activeSourceUrl != failedUrl) return@launch
+        if (refreshedUrl.isNullOrBlank() || refreshedUrl == failedUrl) {
+            iptvRefreshLog.w { "replacement URL unusable (blank=${refreshedUrl.isNullOrBlank()} sameAsFailed=${refreshedUrl == failedUrl})" }
+            credentialRefreshJob = null
+            showErrorUnlessSourceFallback(message)
+            return@launch
+        }
+        iptvRefreshLog.i { "recovered with a fresh link, resuming at ${savedPositionMs}ms" }
+
+        if (playerSettingsUiState.streamReuseLastLinkEnabled) {
+            saveDirectStreamForReuse(stream, refreshedUrl, currentVideoId, season, episode)
+        }
+        // Upstream (source fallback): the recovered link replaces the auto-selected one in place, so a later
+        // failure still falls back from the right source; the identity/filename/subtitles follow the stream.
+        if (activeSourceUrl == autoSelectedSourceUrl) autoSelectedSourceUrl = refreshedUrl
+        externalSubtitles = stream.externalSubtitles
+        activeSourceIdentityKey = stream.playerSourceIdentityKey() ?: activeSourceIdentityKey
+        activeSourceFilename = stream.behaviorHints.filename
+        flushWatchProgress()
+        stopActiveP2pStream()
+        // Upstream playReplacementSource: release the Usenet session the failed source held (no-op otherwise).
+        UsenetPlayback.release(activeSourceUrl)
+        activeSourceUrl = refreshedUrl
+        activeSourceAudioUrl = null
+        // B259: a freshly minted deferred (Stalker) link opens with the headers its host gets, not the listing's.
+        val headerHints = (if (streamProvider.isDeferredUrl(stream.playableDirectUrl)) streamProvider.withMintedUrl(stream, refreshedUrl) else stream)
+            .behaviorHints.proxyHeaders
+        activeSourceHeaders = sanitizePlaybackHeaders(headerHints?.request)
+        activeSourceResponseHeaders = sanitizePlaybackResponseHeaders(headerHints?.response)
+        activeStreamType = stream.streamType
+        activeStreamTitle = stream.streamLabel
+        activeStreamSubtitle = stream.streamSubtitle
+        activeStreamFilename = streamPlaybackFilename(stream, refreshedUrl)
+        activeProviderName = stream.addonName
+        activeProviderAddonId = stream.addonId
+        activeStream = stream
+        currentStreamBingeGroup = stream.behaviorHints.bingeGroup
+        activeSubtitleExtras = SubtitleRequestExtras.from(stream.behaviorHints, refreshedUrl)
+        currentStreamFilename = stream.behaviorHints.filename
+        currentStreamInfoHash = stream.infoHash
+        activeInitialPositionMs = savedPositionMs
+        activeInitialProgressFraction = swapStart.progressFraction
+        showSourcesPanel = false
+        controlsVisible = true
     }
     return true
 }
 
 private fun PlayerScreenRuntime.retryServerSourceAfterError(message: String?): Boolean {
-    if (credentialRefreshJob?.isActive == true) return true
     val failedUrl = activeSourceUrl
     // One fallback per source (fork gate is attempt-counted, not URL-keyed: see PlayerCredentialRefreshPolicy).
     if (credentialRefreshAttempts >= 1) return false

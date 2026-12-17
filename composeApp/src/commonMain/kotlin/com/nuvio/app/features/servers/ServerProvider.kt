@@ -40,6 +40,8 @@ interface ServerProvider {
 
     suspend fun report(session: ServerSession, playback: ServerPlaybackSession, event: ServerPlaybackEvent) = Unit
 
+    suspend fun download(session: ServerSession, target: ServerPlaybackTarget): ServerDownload = unsupported()
+
     suspend fun signOut(session: ServerSession) = Unit
 
     /** Whether the server at [address] currently accepts Quick Connect (false when off, unreachable or unsupported). */

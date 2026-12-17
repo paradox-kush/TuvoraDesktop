@@ -75,6 +75,7 @@ actual fun PlatformPlayerSurface(
     modifier: Modifier,
     playWhenReady: Boolean,
     initialPositionMs: Long?,
+    initialProgressFraction: Float?,
     initialPositionRequestKey: String?,
     // Accepted for signature parity; the desktop engine plays a live pause from mpv's own back buffer, never a local playlist.
     @Suppress("UNUSED_PARAMETER") startAtLiveWindowStart: Boolean,
@@ -146,6 +147,7 @@ actual fun PlatformPlayerSurface(
                 isCatchUp = isCatchUpPlayback,
             ),
             initialPositionMs = initialPositionMs ?: 0L,
+            initialProgressFraction = initialProgressFraction.resumeStartFraction(initialPositionMs ?: 0L),
             initialPositionRequestKey = initialPositionRequestKey,
             playerControlsState = playerControlsState,
             onPlayerControlsAction = onPlayerControlsAction,
@@ -194,6 +196,7 @@ private fun NativePlayerSurface(
     videoZoom: VideoZoom,
     liveBufferPlan: LiveBufferPlan?,
     initialPositionMs: Long,
+    initialProgressFraction: Float?,
     initialPositionRequestKey: String?,
     playerControlsState: PlayerControlsState,
     onPlayerControlsAction: (PlayerControlsAction) -> Boolean,
@@ -296,7 +299,7 @@ private fun NativePlayerSurface(
         )
     }
 
-    DisposableEffect(controller, sourceAvailable, sourceUrl, playbackHeaders, clearKeys) {
+    DisposableEffect(controller, sourceAvailable, sourceUrl, sourceAudioUrl, playbackHeaders, clearKeys) {
         onDispose { controller.dispose() }
     }
 
@@ -317,6 +320,7 @@ private fun NativePlayerSurface(
         controller,
         sourceAvailable,
         sourceUrl,
+        sourceAudioUrl,
         playbackHeaders,
         clearKeys,
         decoderPriority,
@@ -326,6 +330,7 @@ private fun NativePlayerSurface(
         sourceAudioUrl,
         hostFirstFullSizePaintComplete.value,
         initialPositionMs,
+        initialProgressFraction,
         initialPositionRequestKey,
     ) {
         if (!sourceAvailable || !hostFirstFullSizePaintComplete.value) {
@@ -334,20 +339,21 @@ private fun NativePlayerSurface(
         delay(16L)
         controller.attach(
             sourceUrl = sourceUrl,
+            sourceAudioUrl = sourceAudioUrl,
             sourceHeaders = playbackHeaders,
             lavfOptions = clearKeys?.let(::clearKeyLavfOptions).orEmpty(),
             playWhenReady = playWhenReady,
             initialPositionMs = initialPositionMs,
+            initialProgressFraction = initialProgressFraction,
             decoderPriority = decoderPriority,
             nvidiaRtxSuperResolutionEnabled = nvidiaRtxSuperResolutionEnabled,
             tlsVerify = tlsVerify,
             streamLavfOptions = streamLavfOptions,
             nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
-            sourceAudioUrl = sourceAudioUrl,
             onError = { message -> latestOnError.value(message) },
         )
         initialPositionRequestKey?.let { key ->
-            latestOnInitialPositionHandled.value(key, initialPositionMs > 0L)
+            latestOnInitialPositionHandled.value(key, initialPositionMs > 0L || initialProgressFraction != null)
         }
         onControllerReady(readyController)
     }

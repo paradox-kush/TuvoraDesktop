@@ -495,6 +495,15 @@ object LibraryRepository {
         return if (type != null) localState.contains(id, type) else localState.containsId(id)
     }
 
+    fun membershipLookup(): LibraryMembershipLookup {
+        ensureLoaded()
+
+        activeLibraryProvider()?.let { provider -> return provider.membershipLookup() }
+
+        val keys = localState.keys()
+        return LibraryMembershipLookup { itemId, itemType -> libraryItemKey(itemId, itemType) in keys }
+    }
+
     fun savedItem(id: String): LibraryItem? {
         ensureLoaded()
 

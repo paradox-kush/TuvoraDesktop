@@ -12,6 +12,7 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import java.awt.KeyEventDispatcher
 import java.awt.KeyboardFocusManager
 import java.awt.event.KeyEvent
+import com.nuvio.app.controller.RegisterControllerHandler
 
 // Upstream registers desktop back handlers with Compose's window back dispatcher (NavigationBackHandler), which
 // receives Esc and the mouse Back button (MainAppContent feeds it) and orders dialogs before pages. Fork: the same
@@ -22,6 +23,13 @@ actual fun PlatformBackHandler(
     enabled: Boolean,
     onBack: () -> Unit,
 ) {
+    if (enabled) {
+        RegisterControllerHandler(onBack = {
+            onBack()
+            true
+        })
+    }
+
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = enabled,

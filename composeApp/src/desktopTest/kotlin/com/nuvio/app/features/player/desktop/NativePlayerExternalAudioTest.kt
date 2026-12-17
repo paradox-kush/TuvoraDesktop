@@ -10,32 +10,35 @@ import kotlin.test.assertTrue
 
 /**
  * Regression (2026-12-06, "trailers play with no sound"): the trailer popup passes a YouTube trailer's separate audio as
- * `sourceAudioUrl`, but the desktop engine never handed it to the native bridge, so `adaptive_separate` trailers played
- * silent. The controller now tells the bridge, right before EVERY create, which extra loadfile options to load with.
+ * `sourceAudioUrl`. Since sync 21 it opens with the video as one EDL source (upstream 39ef2d9ef, [mpvPlaybackSource])
+ * instead of the fork's per-create loadfile options; the audio must still survive retry and "start from beginning",
+ * and a source without separate audio must open exactly as given.
  */
 class NativePlayerExternalAudioTest {
+    private val videoUrl = "https://example.invalid/video.mp4"
     private val audioUrl =
         "https://rr3---sn-abc.googlevideo.com/videoplayback?expire=1&mn=sn-abc,sn-def&sparams=expire,itag&itag=140"
 
+    private fun recordingController(events: MutableList<String>, created: Semaphore) = NativePlayerController(
+        host = NativePlayerHost(),
+        nativeCreate = { _, source, _, _, _, _, _, _, _, _, _, _ ->
+            events += source
+            created.release()
+            41L
+        },
+        nativeDispose = {},
+        isHostDisplayable = { true },
+        resolveHostView = { NativePlayerHostTarget(viewPtr = 1L) },
+        controlsPageUrl = { "about:blank" },
+    )
+
     @Test
-    fun aSplitSourcesAudioRidesTheNextCreatesLoadfileAndSurvivesRetryAndRestart() {
+    fun aSplitSourcesAudioOpensWithTheVideoAndSurvivesRetryAndRestart() {
         val events = Collections.synchronizedList(mutableListOf<String>())
         val created = Semaphore(0)
-        val controller = NativePlayerController(
-            host = NativePlayerHost(),
-            nativeCreate = { _, source, _, _, _, _, _, _, _, _, _ ->
-                events += "create:$source"
-                created.release()
-                41L
-            },
-            nativeDispose = {},
-            applyLoadfileOptions = { options -> events += "loadfile:$options" },
-            isHostDisplayable = { true },
-            resolveHostView = { NativePlayerHostTarget(viewPtr = 1L) },
-            controlsPageUrl = { "about:blank" },
-        )
+        val controller = recordingController(events, created)
         controller.attach(
-            sourceUrl = "https://example.invalid/video.mp4",
+            sourceUrl = videoUrl,
             sourceHeaders = emptyMap(),
             playWhenReady = true,
             initialPositionMs = 0L,
@@ -52,28 +55,16 @@ class NativePlayerExternalAudioTest {
         controller.dispose()
         SwingUtilities.invokeAndWait {}
 
-        val expected = "loadfile:audio-files-append=%${audioUrl.length}%$audioUrl"
-        assertEquals(listOf(expected, "create:https://example.invalid/video.mp4"), events.take(2))
-        assertEquals(listOf(expected, expected, expected), events.filter { it.startsWith("loadfile:") })
+        val expected = mpvPlaybackSource(videoUrl, audioUrl)
+        assertTrue(expected.startsWith("edl://"))
+        assertEquals(listOf(expected, expected, expected), events.toList())
     }
 
     @Test
-    fun aSourceWithoutSeparateAudioClearsTheOptionsBeforeItCreates() {
+    fun aSourceWithoutSeparateAudioOpensAsGiven() {
         val events = Collections.synchronizedList(mutableListOf<String>())
         val created = Semaphore(0)
-        val controller = NativePlayerController(
-            host = NativePlayerHost(),
-            nativeCreate = { _, source, _, _, _, _, _, _, _, _, _ ->
-                events += "create:$source"
-                created.release()
-                41L
-            },
-            nativeDispose = {},
-            applyLoadfileOptions = { options -> events += "loadfile:$options" },
-            isHostDisplayable = { true },
-            resolveHostView = { NativePlayerHostTarget(viewPtr = 1L) },
-            controlsPageUrl = { "about:blank" },
-        )
+        val controller = recordingController(events, created)
         controller.attach(
             sourceUrl = "https://example.invalid/movie.mkv",
             sourceHeaders = emptyMap(),
@@ -87,6 +78,6 @@ class NativePlayerExternalAudioTest {
         controller.dispose()
         SwingUtilities.invokeAndWait {}
 
-        assertEquals(listOf("loadfile:", "create:https://example.invalid/movie.mkv"), events.take(2))
+        assertEquals(listOf("https://example.invalid/movie.mkv"), events.toList())
     }
 }

@@ -97,6 +97,7 @@ fun ProfileSelectionScreen(
     activeProfileIndex: Int? = null,
     onHoverColorChange: (Color?) -> Unit = {},
     modifier: Modifier = Modifier,
+    startupUnlockProfileIndex: Int? = null,
 ) {
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -108,6 +109,12 @@ fun ProfileSelectionScreen(
         editGate.request(profileState.profiles, sessionProfile = sessionProfile, action = action)
     }
     var hoveredProfileIndex by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(startupUnlockProfileIndex) {
+        if (startupUnlockProfileIndex != null && interactionEnabled && !isEditMode) {
+            pinDialogProfile = profileState.profiles.find { it.profileIndex == startupUnlockProfileIndex && it.pinEnabled }
+        }
+    }
 
     val titleAlpha = remember { Animatable(0f) }
     val titleOffset = remember { Animatable(20f) }

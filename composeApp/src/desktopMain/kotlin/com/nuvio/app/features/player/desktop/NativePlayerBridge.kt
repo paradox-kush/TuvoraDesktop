@@ -66,6 +66,7 @@ internal object NativePlayerBridge {
         lavfOptions: String,
         playWhenReady: Boolean,
         initialPositionMs: Long,
+        initialProgressFraction: Float,
         controlsPageUrl: String,
         decoderPriority: Int,
         nvidiaRtxSuperResolutionEnabled: Boolean,
@@ -129,19 +130,6 @@ internal object NativePlayerBridge {
     /** True when the native library took the setting. */
     fun setStreamLavfOptionsForNextCreateSafely(options: String): Boolean =
         runCatching { setStreamLavfOptionsForNextCreate(options) }.isSuccess
-
-    /**
-     * Extra `loadfile` per-file options (`opt1=v1,opt2=v2`) the NEXT [create] loads its source with, joined after the
-     * bridge's own `start=`; empty = none. Carries a split source's separate audio as `audio-files-append=%n%<url>`
-     * ([com.nuvio.app.features.player.MpvExternalAudio]) - a trailer popup's YouTube audio, which was dropped and played
-     * silent. Consumed by that create. Use [setLoadfileOptionsForNextCreateSafely]: an older native library without the
-     * symbol must degrade (the source plays without the separate audio, as before), not crash.
-     */
-    private external fun setLoadfileOptionsForNextCreate(options: String)
-
-    /** True when the native library took the setting. */
-    fun setLoadfileOptionsForNextCreateSafely(options: String): Boolean =
-        runCatching { setLoadfileOptionsForNextCreate(options) }.isSuccess
 
     fun setStringPropertiesSafely(handle: Long, properties: List<Pair<String, String>>) {
         if (handle == 0L || properties.isEmpty()) return
@@ -212,6 +200,7 @@ internal object NativePlayerBridge {
         width: Int,
         height: Int,
     )
+    external fun macosVideoApplications(): Array<String>
     external fun setMacosWindowFullscreen(windowViewPtr: Long, fullscreen: Boolean)
 
     external fun setSubtitleVisible(handle: Long, visible: Boolean)
@@ -240,10 +229,7 @@ internal object NativePlayerBridge {
     external fun shutdownWebView2Warmup()
     external fun setWindowsDisplaySleepInhibited(inhibited: Boolean): Boolean
 
-    val controlsPageUrl: String by lazy {
-        ensureLoaded()
-        controlsPageAssets.url
-    }
+    val controlsPageUrl: String get() = controlsPageAssets.url
     private val controlsPageAssets: ControlsPageAssets by lazy { exportControlsPageAssets() }
 
     fun preloadAsync() {
