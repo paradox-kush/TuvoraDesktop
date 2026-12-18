@@ -3400,4 +3400,6 @@
     <string name="settings_notifications_test_for_title">Send a local test notification for %1$s.</string>
     <string name="settings_notifications_test_requires_saved_show">Save a show to your library first to test notifications.</string>
     <string name="settings_notifications_test_title">Test notification</string>
+    <string name="desktop_clipboard_copy_busy">Couldn't copy. Another app is using the clipboard.</string>
+    <string name="desktop_clipboard_paste_busy">Couldn't paste. Another app is using the clipboard.</string>
 </resources>
