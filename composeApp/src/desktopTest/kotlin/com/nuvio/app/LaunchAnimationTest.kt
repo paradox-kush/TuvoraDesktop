@@ -33,7 +33,11 @@ class LaunchAnimationTest {
             }
         }
         compose.waitUntil(5_000) { completions.get() > 0 }
-        compose.runOnIdle { window.lifecycle.currentState = Lifecycle.State.RESUMED }
-        compose.runOnIdle { assertEquals(1, completions.get()) }
+        // DR-63: after the intro the glow loops until content replaces the splash, so the UI is
+        // never idle here. Drive the clock by hand instead of runOnIdle, which would wait forever.
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { window.lifecycle.currentState = Lifecycle.State.RESUMED }
+        compose.mainClock.advanceTimeBy(3 * LaunchIntroPolicy.LOOP_MILLIS.toLong())
+        compose.runOnUiThread { assertEquals(1, completions.get()) }
     }
 }
