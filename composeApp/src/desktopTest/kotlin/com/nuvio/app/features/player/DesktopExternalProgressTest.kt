@@ -10,7 +10,11 @@ import com.nuvio.app.features.tracking.TrackingProviderRegistry
 import com.nuvio.app.features.tracking.TrackingScrobbleAction
 import com.nuvio.app.features.tracking.TrackingScrobbleEvent
 import com.nuvio.app.features.tracking.TrackingScrobbler
+import com.nuvio.app.core.sync.SyncSession
+import com.nuvio.app.features.watched.StoredWatchedPayload
 import com.nuvio.app.features.watched.WatchedItem
+import com.nuvio.app.features.watched.WatchedStorage
+import com.nuvio.app.features.watched.watchedItemKey
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watching.sync.ProgressSyncAdapter
 import com.nuvio.app.features.watching.sync.WatchedSyncAdapter
@@ -33,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 
 class DesktopExternalProgressTest {
     @Test
@@ -83,8 +88,12 @@ class DesktopExternalProgressTest {
             fixture.awaitPush(200_000L)
             // Fork B216 (WatchedNuvioPushPolicy): with no signed-in sync session the completion mark is NOT pushed;
             // it stays dirty for pushPendingToServer() on the next full sync (upstream pushes it here).
+            assertFalse(SyncSession.canPush(), "precondition: signed out")
+            val key = watchedItemKey("movie", fixture.session.videoId)
+            assertTrue(key in fixture.storedDirtyWatchedKeys(), "the completion mark is queued as dirty")
             delay(300)
-            assertFalse(fixture.watchedPush.isCompleted)
+            assertFalse(fixture.watchedPush.isCompleted, "not pushed while signed out")
+            assertTrue(key in fixture.storedDirtyWatchedKeys(), "still dirty after the push attempt, so the next full sync sends it")
         }
     }
 
@@ -232,6 +241,11 @@ internal class ProgressFixture(
             }
         })
     }
+
+    fun storedDirtyWatchedKeys(): Set<String> =
+        Json { ignoreUnknownKeys = true }
+            .decodeFromString<StoredWatchedPayload>(assertNotNull(WatchedStorage.loadPayload(session.profileId)))
+            .dirtyWatchedKeys
 
     fun homeItem() = buildHomeContinueWatchingItems(
         visibleEntries = WatchProgressRepository.uiState.value.continueWatchingEntries,
