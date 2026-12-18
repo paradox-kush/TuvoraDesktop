@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,7 +72,6 @@ import com.nuvio.app.features.profiles.ProfileSelectionScreen
 import com.nuvio.app.features.profiles.profileAvatarImageUrl
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.features.settings.rememberPreloadedWordmark
-import com.nuvio.app.features.settings.wordmarkResource
 import com.nuvio.app.features.trakt.TraktAuthRepository
 import com.nuvio.app.features.trakt.TraktSettingsRepository
 import com.nuvio.app.features.watched.WatchedRepository
@@ -124,8 +124,7 @@ internal fun AppGate(
     nativeProfileSwitcherController: NativeProfileSwitcherController?,
     appGateController: AppGateController?,
 ) {
-    val wordmark = rememberPreloadedWordmark(launchWordmarkIcon)
-    val launchIcon = LocalLaunchIcon.current
+    rememberPreloadedWordmark(launchWordmarkIcon)
     if (bypassAppGate) {
         MainAppContent(
             initialTab = initialTab,
@@ -227,13 +226,12 @@ internal fun AppGate(
     var hoveredProfileColor by remember { mutableStateOf<Color?>(null) }
     var renderedContentReady by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // Fork (DR-63): the Tuvora splash intro plays on a cold launch; content ends it (see launchContentReady).
     var introPending by rememberSaveable {
         mutableStateOf(
-            // Fork: upstream's intro is a Nuvio logo animation — LaunchIntroPolicy keeps it off.
-            LaunchIntroPolicy.shouldPlay(
+            LaunchIntroPolicy.shouldPlayIntro(
                 ownsAppRuntime = ownsAppRuntime,
-                wordmarkMatchesLaunchIcon = wordmark == launchIcon.wordmarkResource,
-                animationsEnabled = scope.coroutineContext[MotionDurationScale]?.scaleFactor != 0f,
+                animationScale = scope.coroutineContext[MotionDurationScale]?.scaleFactor,
             ),
         )
     }
@@ -517,6 +515,19 @@ internal fun AppGate(
     }
 
     val mainContentReady = if (renderMainContent) renderedContentReady else externalMainContentReady
+    // Fork (DR-63, owner decision): the intro never delays content. The moment Home, the profile
+    // picker or sign-in can be shown, release every introPending hold (launch screen, picker,
+    // sign-in, onMainContentVisibleChanged) together, on whatever frame the splash is on.
+    val launchContentReady = gateScreen == AppGateScreen.Auth.name || when (gateScreen) {
+        AppGateScreen.Main.name -> mainContentReady && !profileSelectionLoading
+        AppGateScreen.ProfileSelection.name -> !profileSelectionLoading
+        else -> false
+    }
+    if (introPending &&
+        LaunchIntroPolicy.phase(0, launchContentReady, reduceMotion = false) == LaunchPhase.Dismiss
+    ) {
+        SideEffect { introPending = false }
+    }
     val launchScreenVisible = introPending || when (gateScreen) {
         // Fork: ProfileSwitching (ProfileSwitchController running) shows the same loading launch screen.
         AppGateScreen.Loading.name, AppGateScreen.ProfileSelection.name, AppGateScreen.ProfileSwitching.name -> true

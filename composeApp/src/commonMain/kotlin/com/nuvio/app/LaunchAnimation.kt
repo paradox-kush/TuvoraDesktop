@@ -55,13 +55,28 @@ internal fun LaunchAnimation(onFinished: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(result.isComplete, lifecycle) {
         if (!result.isComplete) return@LaunchedEffect
-        result.value?.let { animation ->
-            val visibleState = if (isDesktop) Lifecycle.State.STARTED else Lifecycle.State.RESUMED
-            lifecycle.currentStateFlow.first { it.isAtLeast(visibleState) }
-            withFrameNanos { }
-            progress.animateTo(1f, tween(animation.duration.inWholeMilliseconds.toInt(), easing = LinearEasing))
+        // A missing or unparsable file completes exceptionally (value == null): finish at once and
+        // leave the launch_symbol fallback on screen; nothing here can throw.
+        if (result.value == null) {
+            currentOnFinished()
+            return@LaunchedEffect
         }
+        // Desktop windows report STARTED while visible but unfocused; RESUMED elsewhere.
+        val visibleState = if (isDesktop) Lifecycle.State.STARTED else Lifecycle.State.RESUMED
+        lifecycle.currentStateFlow.first { it.isAtLeast(visibleState) }
+        withFrameNanos { }
+        // DR-63: the intro once, then the glow loop until the launch screen leaves composition.
+        // Content readiness, not this effect, ends the splash (AppGate), on whatever frame it is on.
+        progress.animateTo(
+            LaunchIntroPolicy.INTRO_END_PROGRESS,
+            tween(LaunchIntroPolicy.INTRO_MILLIS, easing = LinearEasing),
+        )
         currentOnFinished()
+        // Frame 156 equals frame 60, so the wrap is seamless. No request; stops with the composition.
+        while (true) {
+            progress.snapTo(LaunchIntroPolicy.INTRO_END_PROGRESS)
+            progress.animateTo(1f, tween(LaunchIntroPolicy.LOOP_MILLIS, easing = LinearEasing))
+        }
     }
 
     val composition = result.value
