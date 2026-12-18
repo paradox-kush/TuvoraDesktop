@@ -62,39 +62,6 @@ static void storeNextCreateStreamLavfOptions(JNIEnv *env, jstring options) {
     gNextCreateStreamLavfOptions = value;
 }
 
-// Extra `loadfile` per-file options (`opt1=v1,opt2=v2`) the NEXT player create loads its source with; empty = none. Set by
-// NativePlayerBridge.setLoadfileOptionsForNextCreate before EVERY create; consumed by that create, like the stream-lavf-o
-// above. Carries a split source's separate audio as `audio-files-append=%n%<url>` (Kotlin MpvExternalAudio): a trailer
-// popup's YouTube audio. It must ride the loadfile - mpv refuses a later `audio-add` while the load is pending.
-static std::mutex gNextCreateLoadfileOptionsLock;
-static std::string gNextCreateLoadfileOptions;
-
-static std::string takeNextCreateLoadfileOptions() {
-    std::lock_guard<std::mutex> guard(gNextCreateLoadfileOptionsLock);
-    std::string options;
-    options.swap(gNextCreateLoadfileOptions);
-    return options;
-}
-
-static void storeNextCreateLoadfileOptions(JNIEnv *env, jstring options) {
-    std::string value;
-    if (options != nullptr) {
-        const char *chars = env->GetStringUTFChars(options, nullptr);
-        if (chars != nullptr) {
-            value = chars;
-            env->ReleaseStringUTFChars(options, chars);
-        }
-    }
-    std::lock_guard<std::mutex> guard(gNextCreateLoadfileOptionsLock);
-    gNextCreateLoadfileOptions = value;
-}
-
-static std::string joinLoadfileOptions(const std::string &first, const std::string &second) {
-    if (first.empty()) return second;
-    if (second.empty()) return first;
-    return first + "," + second;
-}
-
 // `loadfile <url> replace -1 <options>` (mpv >= 0.38), falling back to the pre-0.38 `loadfile <url> replace <options>`
 // form; a bare `loadfile <url>` when there are no options. Returns the mpv error code of the last attempt.
 template <typename RunCommand>
@@ -2201,15 +2168,8 @@ private:
                 }
                 startOption = startBuffer;
             }
-            // A split source's separate audio rides the loadfile (see gNextCreateLoadfileOptions).
-            const std::string extraLoadOptions = takeNextCreateLoadfileOptions();
             auto runCommand = [&](const char **args) { return api.command(mpv, args); };
-            int commandResult =
-                loadfileWithOptions(runCommand, sourceUrl.c_str(), joinLoadfileOptions(startOption, extraLoadOptions));
-            if (commandResult < 0 && !extraLoadOptions.empty()) {
-                // Never lose the picture over the extra options: play the source as before, without them.
-                commandResult = loadfileWithOptions(runCommand, sourceUrl.c_str(), startOption);
-            }
+            int commandResult = loadfileWithOptions(runCommand, sourceUrl.c_str(), startOption);
             if (commandResult < 0) {
                 throw std::runtime_error(std::string("mpv loadfile failed: ") + api.errorText(commandResult));
             }
@@ -2870,11 +2830,6 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
 extern "C" JNIEXPORT void JNICALL
 Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setStreamLavfOptionsForNextCreate(JNIEnv *env, jobject, jstring options) {
     storeNextCreateStreamLavfOptions(env, options);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setLoadfileOptionsForNextCreate(JNIEnv *env, jobject, jstring options) {
-    storeNextCreateLoadfileOptions(env, options);
 }
 
 extern "C" JNIEXPORT void JNICALL
