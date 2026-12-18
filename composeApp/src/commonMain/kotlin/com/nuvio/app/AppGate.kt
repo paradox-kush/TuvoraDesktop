@@ -60,6 +60,7 @@ import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.profiles.RememberedStartup
 import com.nuvio.app.features.profiles.rememberedStartup
+import com.nuvio.app.features.profiles.startupUnlockProfileIndex as startupUnlockIndexFor
 import com.nuvio.app.features.profiles.NuvioProfile
 import com.nuvio.app.features.profiles.ProfileEditGate
 import com.nuvio.app.features.profiles.ProfileEditGatePolicy
@@ -204,6 +205,8 @@ internal fun AppGate(
     }
     val profileEditGateState by profileEditGate.state.collectAsStateWithLifecycle()
     var startupUnlockProfileIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    // The viewer closed the startup PIN prompt: a later profile refresh must not reopen it (startupUnlockProfileIndex()).
+    var startupUnlockDismissed by rememberSaveable { mutableStateOf(false) }
     var autoSkipProfileSelection by rememberSaveable { mutableStateOf(false) }
     // The profile whose session is open while the picker shows: none at launch, the active one
     // when the picker was opened from inside the app (switch / manage profiles).
@@ -389,7 +392,7 @@ internal fun AppGate(
                 requestProfileSwitch(startup.profile, sync = sync)
             }
             is RememberedStartup.Unlock -> {
-                startupUnlockProfileIndex = startup.profile.profileIndex
+                startupUnlockProfileIndex = startupUnlockIndexFor(startup, startupUnlockDismissed)
                 autoSkipProfileSelection = true
                 gateScreen = AppGateScreen.ProfileSelection.name
             }
@@ -399,6 +402,7 @@ internal fun AppGate(
 
     fun enterProfileGate(profiles: List<NuvioProfile>, syncOnEnter: Boolean) {
         profileSelectionLoading = false
+        startupUnlockDismissed = false
         if (profiles.isEmpty()) {
             autoSkipProfileSelection = true
             gateScreen = AppGateScreen.ProfileSelection.name
@@ -740,6 +744,10 @@ internal fun AppGate(
                         gateScreen = AppGateScreen.ProfileEdit.name
                     },
                     startupUnlockProfileIndex = startupUnlockProfileIndex,
+                    onStartupUnlockDismissed = {
+                        startupUnlockDismissed = true
+                        startupUnlockProfileIndex = null
+                    },
                     interactionEnabled = !profileSelectionLoading,
                     onBack = onBack,
                     activeProfileIndex = if (autoSkipProfileSelection) null else profileState.activeProfile?.profileIndex,
