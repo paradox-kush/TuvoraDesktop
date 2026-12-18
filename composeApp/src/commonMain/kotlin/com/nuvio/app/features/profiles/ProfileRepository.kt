@@ -308,11 +308,13 @@ object ProfileRepository {
         // before. A signed-in account re-reads its profiles first (upstream #2815) so a failed or stale
         // read can never hand out an occupied index and overwrite the primary profile.
         val existing = if (authState.isLocalOnly) _state.value.profiles else pullProfiles()
-        if (AuthRepository.state.value != authState) return@withLock ProfileCreationResult.SignInRequired
-        if (existing == null) return@withLock ProfileCreationResult.Failed
-        val occupiedIndexes = existing.map { it.profileIndex }.toSet()
-        val nextIndex = (1..MAX_PROFILES).firstOrNull { it !in occupiedIndexes }
-            ?: return@withLock ProfileCreationResult.LimitReached
+        val nextIndex = when (
+            val decision = ProfileCreationPolicy.decide(existing, authChanged = AuthRepository.state.value != authState)
+        ) {
+            is ProfileCreationPolicy.Decision.Refuse -> return@withLock decision.result
+            is ProfileCreationPolicy.Decision.Create -> decision.profileIndex
+        }
+        checkNotNull(existing)
 
         val allPayloads = ProfileSavePayloads.forCreate(
             existing = existing,
