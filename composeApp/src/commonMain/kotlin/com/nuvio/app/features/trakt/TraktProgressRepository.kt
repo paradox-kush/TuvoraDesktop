@@ -1,6 +1,7 @@
 package com.nuvio.app.features.trakt
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.sync.AppForegroundMonitor
 import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.addons.httpRequestRaw
@@ -28,6 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -111,8 +113,9 @@ object TraktProgressRepository {
 
     init {
         scope.launch {
-            while (true) {
-                delay(refreshIntervalMs)
+            // Foreground-only (traktAutomaticRefreshTicks): never a background poll. Collected on Main, where
+            // the desktop monitor's AWT focus listener lives.
+            AppForegroundMonitor.events().flowOn(Dispatchers.Main).traktAutomaticRefreshTicks(REFRESH_BASE_INTERVAL_MS).collect {
                 TraktAuthRepository.ensureLoaded()
                 TraktSettingsRepository.ensureLoaded()
                 if (!shouldUseTraktProgress(
@@ -121,7 +124,7 @@ object TraktProgressRepository {
                     )
                 ) {
                     resetRefreshInterval()
-                    continue
+                    return@collect
                 }
 
                 runCatching {
