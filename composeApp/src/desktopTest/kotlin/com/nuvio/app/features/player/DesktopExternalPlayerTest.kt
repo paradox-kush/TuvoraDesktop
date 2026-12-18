@@ -148,6 +148,41 @@ class DesktopExternalPlayerTest {
         assertEquals(ExternalPlayerIntentResult.NotConfigured, ExternalPlayerPlatform.buildIntent(request, "missing"))
     }
 
+    @Test
+    fun windowsCommandLinesCannotBeSplitByQuotesFromAddonsOrMetadata() {
+        // The JDK joins argv into one Windows command line without escaping an embedded quote, so
+        // `"` in a title or header would end the argument and inject new options into the player.
+        val injection = "x\" --script=C:\\evil.lua \""
+        for (id in listOf("mpv", "vlc")) {
+            val windows = player(id, DesktopHostOs.WINDOWS)
+            val quotedTitle = assertNotNull(windows.command(request.copy(title = "The \"One\" Where$injection")))
+            assertTrue(quotedTitle.none { '"' in it }, "$id: a quoted title is neutralised, not passed raw")
+            assertTrue(quotedTitle.none { it.startsWith("--script") }, "$id: no injected option")
+            val trailing = assertNotNull(windows.command(request.copy(title = "Ends in a backslash\\", season = null, episode = null)))
+            assertTrue(trailing.none { it.endsWith("\\") }, "$id: a trailing backslash would escape the closing quote")
+            val ua = mapOf("User-Agent" to "Agent$injection")
+            assertNull(windows.command(request.copy(sourceHeaders = ua)), "$id: a quoted User-Agent is refused")
+            assertNull(windows.command(request.copy(sourceHeaders = mapOf("Referer" to "https://example.invalid/\""))), "$id: quoted referrer")
+            assertNull(windows.command(request.copy(sourceHeaders = mapOf("User-Agent" to "Agent\\"))), "$id: trailing backslash in a header")
+            val state = PlayerSettingsUiState(externalPlayerId = id, externalPlayerApp = windows.app)
+            assertFalse(state.canOpenExternally(ua), "$id: a quoted header keeps the stream in the built-in player")
+            assertTrue(state.canOpenExternally(request.sourceHeaders), "$id: ordinary headers still hand off")
+            val normal = assertNotNull(windows.command(request), "$id: ordinary values still launch")
+            assertTrue(normal.any { it.endsWith("Episode & credits - S01E02") })
+        }
+        val iina = assertNotNull(player("iina", DesktopHostOs.MACOS).command(request.copy(title = "The \"One\"")))
+        assertTrue("--mpv-force-media-title=The \"One\" - S01E02" in iina, "macOS passes argv untouched, so titles stay exact")
+    }
+
+    @Test
+    fun argumentPolicyFlagsOnlyValuesThatSplitAWindowsCommandLine() {
+        assertEquals(null, ExternalPlayerArgumentPolicy.unsafeWindowsArgument(listOf("C:\\Program Files\\mpv\\mpv.exe", "--start=12.5", "--", "https://example.invalid/a b")))
+        assertEquals(ExternalPlayerArgumentPolicy.Refusal.EmbeddedQuote, ExternalPlayerArgumentPolicy.unsafeWindowsArgument(listOf("mpv", "--user-agent=a\"b")))
+        assertEquals(ExternalPlayerArgumentPolicy.Refusal.TrailingBackslash, ExternalPlayerArgumentPolicy.unsafeWindowsArgument(listOf("mpv", "--referrer=a\\")))
+        assertEquals("The 'One'", ExternalPlayerArgumentPolicy.displayTitle("The \"One\"\\", windows = true))
+        assertEquals("The \"One\"", ExternalPlayerArgumentPolicy.displayTitle("The \"One\"", windows = false))
+    }
+
     private fun player(id: String, os: DesktopHostOs = DesktopHostOs.LINUX) =
         InstalledPlayer(ExternalPlayerApp(id, id), File(id), os)
 }

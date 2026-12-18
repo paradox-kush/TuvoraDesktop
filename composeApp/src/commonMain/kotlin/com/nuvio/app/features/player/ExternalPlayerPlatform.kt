@@ -13,6 +13,7 @@ data class ExternalPlayerApp(
         if (supportedHeaders == null || headers.isNullOrEmpty()) return true
         return sanitizePlaybackHeaders(headers).all { (key, value) ->
             key.lowercase() in supportedHeaders && value.none(Char::isISOControl) &&
+                ExternalPlayerArgumentPolicy.acceptsHeaderValue(value) &&
                 !(key.equals("Origin", ignoreCase = true) && ',' in value)
         }
     }

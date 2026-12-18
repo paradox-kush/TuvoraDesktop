@@ -121,9 +121,13 @@ internal class InstalledPlayer(
         val isIina = protocol == "iina"
         val isMpv = protocol == "mpv" || isIina
         val start = request.resumePositionMs.takeIf { it > 0 }?.div(1000.0)
-        val title = request.buildPlayerTitle(includeEpisodeTitle = true).filterNot(Char::isISOControl)
+        val windows = os == DesktopHostOs.WINDOWS
+        val title = ExternalPlayerArgumentPolicy.displayTitle(
+            request.buildPlayerTitle(includeEpisodeTitle = true).filterNot(Char::isISOControl),
+            windows = windows,
+        )
         val subtitles = request.subtitles.orEmpty().mapNotNull { localPath(it.url) }.distinct()
-        return buildList {
+        val command = buildList {
             add(executable.absolutePath)
             if (isMpv) {
                 val prefix = if (isIina) "--mpv-" else "--"
@@ -160,6 +164,15 @@ internal class InstalledPlayer(
             add(media)
             if (!isMpv && userAgent != null) add(":http-user-agent=$userAgent")
         }
+        // Windows joins argv into one command line without escaping `"`: an argument that would split it is
+        // refused (the stream stays in the built-in player) rather than run. Never logs the value.
+        if (windows) {
+            ExternalPlayerArgumentPolicy.unsafeWindowsArgument(command)?.let { refusal ->
+                co.touchlab.kermit.Logger.withTag("ExternalPlayer").w { "Refused a Windows hand-off: $refusal" }
+                return null
+            }
+        }
+        return command
     }
 
     private fun localPath(url: String): String? =
