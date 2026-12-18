@@ -84,13 +84,14 @@ import nuvio.composeapp.generated.resources.provider_setup_continue
 import nuvio.composeapp.generated.resources.provider_setup_enter_other_code
 import nuvio.composeapp.generated.resources.provider_setup_paste
 import nuvio.composeapp.generated.resources.provider_setup_preview_account
-import nuvio.composeapp.generated.resources.provider_setup_preview_addons
+import nuvio.composeapp.generated.resources.provider_setup_preview_addons_count
 import nuvio.composeapp.generated.resources.provider_setup_preview_label
 import nuvio.composeapp.generated.resources.provider_setup_preview_loading
 import nuvio.composeapp.generated.resources.provider_setup_preview_playlists
 import nuvio.composeapp.generated.resources.provider_setup_preview_profile
 import nuvio.composeapp.generated.resources.provider_setup_section_title
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -300,7 +301,9 @@ internal fun IptvSetupPreviewPane(
                         // Store builds hide add-ons everywhere (AddonSourcePolicy); a full build names them.
                         if (AppFeaturePolicy.addonsEnabled && preview.addons.isNotEmpty()) {
                             Text(
-                                stringResource(Res.string.provider_setup_preview_addons) + ": " + preview.addons.joinToString(", "),
+                                // The server names the first few and sends the total: "12 add-ons: a, b, c…".
+                                pluralStringResource(Res.plurals.provider_setup_preview_addons_count, preview.addonsTotal, preview.addonsTotal) +
+                                    ": " + preview.addonNamesLine(),
                                 style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textMuted,
                             )
                         }
