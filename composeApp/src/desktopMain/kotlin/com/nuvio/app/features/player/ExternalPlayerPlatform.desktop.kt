@@ -11,15 +11,24 @@ import java.net.URI
 internal actual object ExternalPlayerPlatform {
     actual fun defaultPlayerId(): String? = null
 
-    @Volatile
-    private var handlers: List<VideoHandler>? = null
+    // The scan touches PATH, app folders, the Windows registry and Linux .desktop files; composition asks for the
+    // players on every recomposition, so it is done once (preloaded off Main by [preload]) and served from memory.
+    private val discovered = PlayerDiscoveryCache(::scanPlayers)
 
-    private fun players(refresh: Boolean = false): List<InstalledPlayer> {
-        val registered = if (refresh) null else handlers
-        val current = registered ?: registeredVideoPlayers().also { handlers = it }
-        val installed = installedPlayers(DesktopHostOs.current, handlers = current)
+    // A cached player that has since been uninstalled (or a custom binary deleted) drops out at once: one stat per
+    // known player, never a rescan.
+    private fun players(refresh: Boolean = false): List<InstalledPlayer> =
+        discovered.get(refresh).filter { it.executable.exists() }
+
+    private fun scanPlayers(): List<InstalledPlayer> {
+        val installed = installedPlayers(DesktopHostOs.current, handlers = registeredVideoPlayers())
         val custom = PlayerSettingsStorage.loadCustomPlayerPath()?.let { customPlayer(File(it)) } ?: return installed
         return installed.filterNot { it.executable == custom.executable } + custom
+    }
+
+    /** Runs the first scan on the calling (background) thread, so the first composition read finds it done. */
+    internal fun preload() {
+        players()
     }
 
     private fun customPlayer(file: File): InstalledPlayer? {
@@ -31,6 +40,7 @@ internal actual object ExternalPlayerPlatform {
         val player = customPlayer(file) ?: return null
         players().firstOrNull { it.executable == player.executable }?.let { return it.app }
         PlayerSettingsStorage.saveCustomPlayerPath(file.absolutePath)
+        discovered.invalidate()
         return player.app
     }
 

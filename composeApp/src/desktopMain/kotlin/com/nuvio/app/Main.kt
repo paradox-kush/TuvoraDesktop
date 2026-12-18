@@ -100,6 +100,11 @@ fun main(args: Array<String>) {
     DesktopUrlSchemeRegistration.registerBestEffort()
     handleDesktopLaunchArgs(args)
     preloadNativePlayerBridgeAsync()
+    // External-player discovery (PATH, app folders, registry, .desktop files) once, off Main, before the
+    // first composition asks for it (ExternalPlayerPlatform caches the result).
+    Thread({ runCatching { com.nuvio.app.features.player.ExternalPlayerPlatform.preload() } }, "player-discovery")
+        .apply { isDaemon = true }
+        .start()
     // Load cached profile data synchronously so the profile color is available
     // on the very first Compose frame (matching Android's SharedPreferences behavior).
     ProfileRepository.loadCachedProfiles()

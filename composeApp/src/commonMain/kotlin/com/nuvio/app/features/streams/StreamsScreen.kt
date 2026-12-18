@@ -182,7 +182,7 @@ fun StreamsScreen(
         PlayerSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
     val externalPlayerAvailable = AppFeaturePolicy.externalPlayerSupported &&
-        resolveAvailableExternalPlayerId(playerSettings.externalPlayerId) != null
+        remember(playerSettings.externalPlayerId) { resolveAvailableExternalPlayerId(playerSettings.externalPlayerId) } != null
     val debridSettings by remember {
         DebridSettingsRepository.ensureLoaded()
         DebridSettingsRepository.uiState
