@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 
@@ -24,12 +25,13 @@ internal class DesktopPlayerIntent(
 
 internal fun launchExternalPlayer(
     intent: Any,
+    monitorFor: (DesktopPlayerIntent) -> PlaybackMonitor? = DesktopPlayerIntent::monitor,
     onResult: suspend (ExternalPlaybackResult?) -> Unit,
 ): Process? {
     if (intent !is DesktopPlayerIntent) return null
     val scope = WatchProgressRepository.accountScopeSnapshot() + Dispatchers.Main
     val session = intent.request.playbackSession
-    val monitor = session?.let { intent.monitor() }
+    val monitor = session?.let { monitorFor(intent) }
     val builder = ProcessBuilder(intent.command)
         .redirectOutput(ProcessBuilder.Redirect.DISCARD)
         .redirectError(ProcessBuilder.Redirect.DISCARD)
@@ -49,6 +51,10 @@ internal fun launchExternalPlayer(
         monitor.use {
             monitor.samples(process).collect { tracker.update(it) }
         }
+        // The monitor can stop while the player still plays (no IPC socket within 15 s, an IINA path
+        // mismatch, an oversized line, a VLC detach). onResult means "back from the player" - callers
+        // release its Usenet session there - so it waits for the process, not for the monitor.
+        process.onExit().await()
         onResult(tracker.finish())
     }
     return process
