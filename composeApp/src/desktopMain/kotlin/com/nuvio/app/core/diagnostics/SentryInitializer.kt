@@ -36,6 +36,7 @@ object SentryInitializer {
     @Synchronized
     fun close() {
         scope.cancel()
+        MemoryPressureMonitor.uninstall()
         if (Sentry.isEnabled()) {
             Sentry.close()
         }
@@ -45,6 +46,7 @@ object SentryInitializer {
     @Synchronized
     private fun applyEnabled(enabled: Boolean) {
         if (!enabled) {
+            MemoryPressureMonitor.uninstall()
             if (Sentry.isEnabled()) {
                 Sentry.close()
             }
@@ -76,6 +78,8 @@ object SentryInitializer {
             },
         )
         active = true
+        // What fills the heap before an OOM (TUVORA-DESKTOP-2); only while crash reports are on.
+        MemoryPressureMonitor.install()
     }
 
     internal fun configureOptions(
@@ -95,6 +99,10 @@ object SentryInitializer {
         options.isEnableUncaughtExceptionHandler = true
         options.isEnableShutdownHook = true
         options.isEnableEventSizeLimiting = true
+        // One scope for the whole process. Sentry 8's JVM default forks a scope per thread, so the screen/playback
+        // trail and tags added on one thread never reached an OutOfMemoryError reported on another
+        // (TUVORA-DESKTOP-2). A desktop app serves one user, the case global hub mode exists for.
+        options.isGlobalHubMode = true
         options.tracesSampleRate = 0.0
         options.setMaxBreadcrumbs(50)
         options.cacheDirPath = DesktopStorage.cacheDir.resolve("sentry").toString()

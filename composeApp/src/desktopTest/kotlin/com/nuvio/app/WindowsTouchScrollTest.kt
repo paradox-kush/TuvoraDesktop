@@ -59,6 +59,40 @@ class WindowsTouchScrollTest {
         assertEquals(listOf("drag start", "drag end", "wheel", "release"), order)
     }
 
+    // A nested event loop (modal dialog / SecondaryLoop) runs inner dispatches while the outer event
+    // is still being handled. A wheel belongs right after the event that queued it: the outer event's
+    // wheel waits for the outer event (never mid-pass), and a wheel queued inside the modal drains when
+    // that inner event ends, not after the modal closes (stale replay).
+    @Test
+    fun synthesizedWheelDrainsWhenTheEventThatQueuedItEndsWhenAnEventLoopIsNested() {
+        val order = mutableListOf<String>()
+        val queue = WindowsTouchEventQueue()
+        val component = Canvas().apply {
+            addMouseWheelListener { order += "wheel ${it.wheelRotation}" }
+        }
+        fun wheel(rotation: Int) = MouseWheelEvent(
+            component, MouseEvent.MOUSE_WHEEL, 0L, 0, 10, 10,
+            10, 10, 0, false, MouseWheelEvent.WHEEL_UNIT_SCROLL, 1, rotation, 0.5,
+        )
+        SwingUtilities.invokeAndWait {
+            queue.dispatchEvent(InvocationEvent(component, Runnable {
+                order += "outer start"
+                queue.afterCurrentEvent(wheel(1))
+                // What a nested event loop does: dispatch more events before this one returns.
+                queue.dispatchEvent(InvocationEvent(component, Runnable {
+                    order += "inner drag"
+                    queue.afterCurrentEvent(wheel(2))
+                }))
+                queue.dispatchEvent(InvocationEvent(component, Runnable { order += "inner release" }))
+                order += "outer end"
+            }))
+        }
+        assertEquals(
+            listOf("outer start", "inner drag", "wheel 2", "inner release", "outer end", "wheel 1"),
+            order,
+        )
+    }
+
     @Test
     fun awtTouchMarkerDistinguishesTouchFromMouseAndSecondaryButtons() {
         val field = MouseEvent::class.java.getDeclaredField("causedByTouchEvent").apply { isAccessible = true }

@@ -23,4 +23,10 @@ class RecordingProblemTextTest {
         assertEquals(ProblemTextKind.GENERIC, problemTextKind(RecordingStatus.FAILED, RecordingProblem.NO_SPACE, 5L, null))
         assertEquals(ProblemTextKind.GENERIC, problemTextKind(RecordingStatus.FAILED, RecordingProblem.NETWORK, 5L, 4L))
     }
+
+    @Test
+    fun `the two Android stop reasons explain themselves in their own words`() {
+        assertEquals(ProblemTextKind.GENERIC, problemTextKind(RecordingStatus.FAILED, RecordingProblem.TIME_LIMIT, null, null))
+        assertEquals(ProblemTextKind.GENERIC, problemTextKind(RecordingStatus.FAILED, RecordingProblem.BACKGROUND_REFUSED, null, null))
+    }
 }

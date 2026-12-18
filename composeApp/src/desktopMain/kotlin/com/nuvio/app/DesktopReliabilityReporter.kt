@@ -6,6 +6,8 @@ import com.nuvio.app.core.telemetry.api.TelemetryAccess
 import com.nuvio.app.core.telemetry.internal.DesktopTelemetry
 import com.nuvio.app.core.telemetry.internal.TelemetryRuntime
 import com.nuvio.app.features.settings.SentrySettingsRepository
+import io.sentry.Breadcrumb
+import io.sentry.Sentry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,10 +47,17 @@ internal object DesktopReliabilityReporter {
             // What the run was doing when it died: the NEXT launch reads it back as `prev_playing` / `prev_kind` /
             // `prev_engine` on `app_exit`. Desktop has no multiview: no `prev_tiles`.
             Breadcrumbs.crashWriter = object : Breadcrumbs.CrashWriter {
-                override fun onScreen(name: String) = Unit
-                override fun onPlaybackStarted(kind: String, engine: String, surface: String) =
+                // The same coarse trail also goes to Sentry: TUVORA-DESKTOP-2 (an OOM with no stack) arrived with
+                // nothing but "Desktop application started", so nothing said what the app was doing.
+                override fun onScreen(name: String) = sentryTrail("navigation", "screen $name")
+                override fun onPlaybackStarted(kind: String, engine: String, surface: String) {
                     processExitTracker.notePlayback(kind, engine)
-                override fun onPlaybackStopped() = processExitTracker.noteStopped()
+                    sentryTrail("playback", "started $kind $engine $surface")
+                }
+                override fun onPlaybackStopped() {
+                    processExitTracker.noteStopped()
+                    sentryTrail("playback", "stopped")
+                }
             }
 
             Runtime.getRuntime().addShutdownHook(
@@ -74,6 +83,14 @@ internal object DesktopReliabilityReporter {
             // Last run's Java/Kotlin crash record goes out once, off Main, with a deadline.
             consentScope.launch { TelemetryAccess.current().sendPendingCrash() }
         }
+    }
+}
+
+/** Route names and playback kinds only (Breadcrumbs carries no URLs, hosts or titles). No-op while Sentry is off. */
+private fun sentryTrail(category: String, message: String) {
+    if (!Sentry.isEnabled()) return
+    runCatching {
+        Sentry.addBreadcrumb(Breadcrumb.info(message).apply { this.category = category })
     }
 }
 
