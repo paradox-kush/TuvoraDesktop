@@ -82,11 +82,25 @@ jobs:
           xcodebuild -version
           xcrun --sdk macosx --show-sdk-version
 
+      - name: Set up Java 25 (desktop toolchain)
+        # composeApp resolves its JDK 25 desktop launcher at configuration time (build.gradle.kts desktopLauncher),
+        # so every Gradle run needs it. Installed first so the step below keeps JAVA_HOME (Gradle, Android, iOS);
+        # Gradle finds 25 through TUVORA_DESKTOP_JAVA_HOME (gradle.properties fromEnv), with no foojay download.
+        id: jdk25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
+
+      - name: Expose JDK 25 to Gradle
+        shell: bash
+        run: echo "TUVORA_DESKTOP_JAVA_HOME=${{ steps.jdk25.outputs.path }}" >> "$GITHUB_ENV"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -179,11 +193,25 @@ jobs:
         # libmpv / WebKitGTK / X11 headers for the player bridge, GStreamer for ComposeMediaPlayer.
         run: bash ./scripts/linux/install-desktop-build-dependencies.sh fakeroot
 
+      - name: Set up Java 25 (desktop toolchain)
+        # composeApp resolves its JDK 25 desktop launcher at configuration time (build.gradle.kts desktopLauncher),
+        # so every Gradle run needs it. Installed first so the step below keeps JAVA_HOME (Gradle, Android, iOS);
+        # Gradle finds 25 through TUVORA_DESKTOP_JAVA_HOME (gradle.properties fromEnv), with no foojay download.
+        id: jdk25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
+
+      - name: Expose JDK 25 to Gradle
+        shell: bash
+        run: echo "TUVORA_DESKTOP_JAVA_HOME=${{ steps.jdk25.outputs.path }}" >> "$GITHUB_ENV"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -256,11 +284,25 @@ jobs:
             exit 1
           fi
 
+      - name: Set up Java 25 (desktop toolchain)
+        # composeApp resolves its JDK 25 desktop launcher at configuration time (build.gradle.kts desktopLauncher),
+        # so every Gradle run needs it. Installed first so the step below keeps JAVA_HOME (Gradle, Android, iOS);
+        # Gradle finds 25 through TUVORA_DESKTOP_JAVA_HOME (gradle.properties fromEnv), with no foojay download.
+        id: jdk25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
+
+      - name: Expose JDK 25 to Gradle
+        shell: bash
+        run: echo "TUVORA_DESKTOP_JAVA_HOME=${{ steps.jdk25.outputs.path }}" >> "$GITHUB_ENV"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
