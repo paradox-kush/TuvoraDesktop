@@ -1,10 +1,14 @@
 package com.nuvio.app.core.storage
 
+import java.nio.channels.FileChannel
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -144,21 +148,54 @@ internal class FileKeyProvider(private val keyFile: Path) : MasterKeyProvider {
     }
 }
 
-/** Writes [text] to [path] atomically with owner-only permissions where the filesystem supports POSIX modes. */
+/**
+ * Writes [text] to [path] atomically with owner-only permissions where the filesystem supports POSIX modes.
+ *
+ * Every write gets its OWN temp file (Sentry DESKTOP-5/7, B337): a fixed `<name>.tmp` was shared by every writer, so a
+ * second Tuvora window (or thread) creating, moving or cleaning up the same name failed with FileAlreadyExists /
+ * NoSuchFile on Windows. The replace is atomic where the filesystem can do it and a plain replace where it cannot.
+ */
 internal fun writePrivate(path: Path, text: String) {
     Files.createDirectories(path.parent)
-    val tmp = path.resolveSibling(path.fileName.toString() + ".tmp")
+    val prefix = path.fileName.toString() + "."
+    val tmp = runCatching {
+        Files.createTempFile(path.parent, prefix, ".tmp", PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+    }.getOrElse { if (it is UnsupportedOperationException) Files.createTempFile(path.parent, prefix, ".tmp") else throw it }
     try {
-        Files.deleteIfExists(tmp)
-        runCatching {
-            Files.createFile(tmp, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
-        }.onFailure { Files.createFile(tmp) }
         Files.writeString(tmp, text)
-        Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        try {
+            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
+        }
     } finally {
         runCatching { Files.deleteIfExists(tmp) }
     }
 }
+
+/**
+ * Runs [block] holding an exclusive lock on [lockFile], shared by every Tuvora process (several windows can be open
+ * at once on Windows) and every thread of this one. Guards a read-modify-write of a sealed file and the one-time
+ * master-key mint, so two processes can neither drop each other's entries nor seal under two different keys.
+ * Where the filesystem has no locks the in-process lock still serialises this process.
+ */
+internal fun <T> withFileLock(lockFile: Path, block: () -> T): T {
+    val monitor = fileLockMonitors.computeIfAbsent(lockFile.toAbsolutePath().normalize()) { Any() }
+    return synchronized(monitor) {
+        val channel = runCatching {
+            Files.createDirectories(lockFile.parent)
+            FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+        }.getOrNull()
+        try {
+            val lock = channel?.let { runCatching { it.lock() }.getOrNull() }
+            try { block() } finally { runCatching { lock?.release() } }
+        } finally {
+            runCatching { channel?.close() }
+        }
+    }
+}
+
+private val fileLockMonitors = ConcurrentHashMap<Path, Any>()
 
 /**
  * The master key's custody: tries the OS secret store for this platform first, then the 0600 key file. A key is

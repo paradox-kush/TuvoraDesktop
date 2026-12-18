@@ -2573,6 +2573,8 @@
     <string name="player_torrent_connecting_status">%1$s · %2$s · %3$s</string>
     <string name="player_torrent_loading_status">%1$s downloaded · %2$s · %3$s</string>
     <string name="player_error_failed_start_torrent">Failed to start torrent: %1$s</string>
+    <string name="torrent_error_no_peers">No one is sharing this torrent right now, so it could not start. Retry, or pick another source.</string>
+    <string name="torrent_error_stalled">This torrent stopped sending data before it could start. Retry, or pick another source.</string>
     <string name="player_error_torrent">Torrent error: %1$s</string>
     <!-- Person & TMDB entity detail (pass7) -->
     <string name="person_detail_born">Born</string>
@@ -3417,4 +3419,6 @@
     <string name="settings_notifications_test_for_title">Send a local test notification for %1$s.</string>
     <string name="settings_notifications_test_requires_saved_show">Save a show to your library first to test notifications.</string>
     <string name="settings_notifications_test_title">Test notification</string>
+    <string name="desktop_clipboard_copy_busy">Couldn't copy. Another app is using the clipboard.</string>
+    <string name="desktop_clipboard_paste_busy">Couldn't paste. Another app is using the clipboard.</string>
 </resources>

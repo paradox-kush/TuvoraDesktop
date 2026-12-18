@@ -21,6 +21,7 @@ internal class SealedFileStore(
     private val json = Json { ignoreUnknownKeys = true }
     private val serializer = MapSerializer(String.serializer(), String.serializer())
     private val lock = Any()
+    private val lockFile: Path = file.resolveSibling(file.fileName.toString() + ".lock")
 
     fun read(key: String): String? = synchronized(lock) {
         val sealed = load()[key] ?: return@synchronized null
@@ -28,7 +29,13 @@ internal class SealedFileStore(
         DesktopSecretCipher.open(master, aad(key), sealed)
     }
 
-    fun write(key: String, value: String?): Unit = synchronized(lock) {
+    /**
+     * Another Tuvora process may write the same file (B337: several windows open on Windows), so the whole
+     * read-modify-write - and the master-key mint inside it - runs under a lock shared across processes.
+     */
+    fun write(key: String, value: String?): Unit = synchronized(lock) { withFileLock(lockFile) { writeLocked(key, value) } }
+
+    private fun writeLocked(key: String, value: String?) {
         val items = load().toMutableMap()
         if (value == null) {
             items.remove(key)
@@ -41,13 +48,14 @@ internal class SealedFileStore(
         } else {
             writePrivate(file, json.encodeToString(serializer, items))
         }
-        Unit
     }
 
     /** Deletes the file and the master key it was sealed under. */
     fun clearAll(): Unit = synchronized(lock) {
-        runCatching { Files.deleteIfExists(file) }
-        vault.forget()
+        withFileLock(lockFile) {
+            runCatching { Files.deleteIfExists(file) }
+            vault.forget()
+        }
     }
 
     private fun load(): Map<String, String> =

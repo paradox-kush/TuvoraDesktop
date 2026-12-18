@@ -174,6 +174,8 @@ fun main(args: Array<String>) {
                 applyNativeDesktopWindowChrome(window)
                 installLinuxExtendedMouseButtons()
                 installWindowsTouchScroll()
+                // A busy Windows clipboard must never crash the app (TUVORA-DESKTOP-8).
+                ClipboardBusyUncaughtGuard.installOnEventThread()
                 // Windows fullscreen is emulated natively and isn't reflected by
                 // WindowPlacement, so it must be re-applied once the window peer exists.
                 fullscreenController.applyRestoredFullscreenState(window, windowState, wasFullscreenOnLastExit)
@@ -241,16 +243,18 @@ fun main(args: Array<String>) {
             if (smokePlayerUrl == null) {
                 installFeatures {
                     ClickableHandCursor(window)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .platformTouchScroll()
-                            .macosTitleBarDoubleClick(window = window, windowState = windowState),
-                    ) {
-                        ProvideDesktopWindowInsets(
-                            isFullscreen = windowState.placement == WindowPlacement.Fullscreen,
+                    ProvideFailSoftClipboard {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .platformTouchScroll()
+                                .macosTitleBarDoubleClick(window = window, windowState = windowState),
                         ) {
-                            MiddleClickAutoscroll { App() }
+                            ProvideDesktopWindowInsets(
+                                isFullscreen = windowState.placement == WindowPlacement.Fullscreen,
+                            ) {
+                                MiddleClickAutoscroll { App() }
+                            }
                         }
                     }
                 }
