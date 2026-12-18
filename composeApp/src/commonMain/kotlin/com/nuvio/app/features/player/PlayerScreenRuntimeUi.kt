@@ -1954,6 +1954,13 @@ private fun String.shouldLogPlayerControlsEvent(): Boolean {
 private fun PlayerScreenRuntime.canOpenExternalPlayer(): Boolean =
     args.onOpenInExternalPlayer != null &&
         !ServerStreams.isServerSourceId(activeProviderAddonId) &&
+        // An IPTV link this player already opened is spent: never hand it off (sync 21 review). Direct lane (Stalker
+        // included) by content id, the TMDB-matched "xtream-match:" lane by provider id. Same inputs as Mobile.
+        ExternalPlayerAvailability.canHandOffPlaying(
+            providerAddonId = activeProviderAddonId,
+            ownSourceContent = com.nuvio.app.core.contracts.OwnSourcePolicy.isOwnContentId(activeVideoId),
+            ownSourceProvider = com.nuvio.app.core.contracts.OwnSourcePolicy.isOwnProviderId(activeProviderAddonId),
+        ) &&
         activeStream?.behaviorHints?.clearKeys == null &&
         (!isDesktop || (
             !isPartySynced && activeTorrentInfoHash == null && activeSourceAudioUrl.isNullOrBlank() &&
