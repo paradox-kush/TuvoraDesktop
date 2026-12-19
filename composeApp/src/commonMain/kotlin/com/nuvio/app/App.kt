@@ -64,6 +64,7 @@ fun App(
     nativeProfileSwitcherController: NativeProfileSwitcherController? = null,
     appGateController: AppGateController? = null,
 ) {
+    remember { com.nuvio.app.core.ui.ComposeLayoutFlags.apply() }
     AppEnvironment {
         AppGate(
             initialTab = initialTab,
