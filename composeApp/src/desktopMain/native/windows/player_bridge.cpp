@@ -1326,7 +1326,9 @@ public:
     // shape the playhead cannot express, because audio keeps advancing it.
     long long videoFrameTicks() {
         if (stringProperty("video-format", std::string()).empty()) return -1;
-        if (doubleProperty("estimated-vf-fps", 0.0) > 0.0) {
+        // The estimate keeps its last value once a stream runs dry, so an idle core (waiting for data) never counts.
+        // Floor of 1.0 fps as in Kotlin's MpvVideoOutputSignal.MIN_LIVE_FPS.
+        if (doubleProperty("estimated-vf-fps", 0.0) >= 1.0 && !flagProperty("core-idle", true)) {
             videoFrameTicks_.fetch_add(1);
         }
         return videoFrameTicks_.load();

@@ -2688,7 +2688,8 @@ static void nuvioMpvWakeup(void *ctx) {
     // Advanced at read time (this call), the correct pattern — a callback-driven count plateaus once
     // the estimate settles. Floor of 1.0 fps matches Kotlin's MpvVideoOutputSignal.MIN_LIVE_FPS so
     // all platforms agree on "the picture is alive".
-    if ([self doubleProperty:"estimated-vf-fps" fallback:0.0] >= 1.0) {
+    // The estimate keeps its last value once a stream runs dry, so an idle core (waiting for data) never counts.
+    if ([self doubleProperty:"estimated-vf-fps" fallback:0.0] >= 1.0 && ![self flagProperty:"core-idle" fallback:YES]) {
         _videoFrameTicks.fetch_add(1);
     }
     return _videoFrameTicks.load();
