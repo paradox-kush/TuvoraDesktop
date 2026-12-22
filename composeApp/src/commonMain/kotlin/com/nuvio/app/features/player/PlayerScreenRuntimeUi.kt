@@ -83,6 +83,7 @@ import nuvio.composeapp.generated.resources.report_send
 import kotlin.time.TimeSource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import nuvio.composeapp.generated.resources.*
@@ -724,14 +725,18 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         // B309/B315 backstop (bounded-load rule 3, same as LiveTvScreen): while the picture is stalled, a reconnect that
         // tears the engine down emits no snapshot, so the incident clock is also ticked here and still ends in the
         // terminal error with Retry. Runs only while stalled and composed; it makes no request.
-        LaunchedEffect(activeVideoId, liveStall, isLiveStream) {
+        // STARTED, not RESUMED: picture-in-picture is watching, the background is not (6CGW8YVP).
+        val stallLifecycleOwner = LocalLifecycleOwner.current
+        LaunchedEffect(activeVideoId, liveStall, isLiveStream, stallLifecycleOwner) {
             if (!isLiveStream || liveStall != com.nuvio.app.core.analytics.LiveStallIndicator.STALLED) return@LaunchedEffect
-            while (true) { // ends when the effect leaves composition (delay is cancellable); makes no request
-                delay(1_000L)
-                if (freezeReconnector.onStallTick(com.nuvio.app.features.trakt.TraktPlatformClock.nowEpochMs())) {
-                    liveReconnectFailed = true
-                    errorMessage = liveReconnectFailedMessage
-                    return@LaunchedEffect
+            stallLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) { // ends when the effect leaves composition (delay is cancellable); makes no request
+                    delay(1_000L)
+                    if (freezeReconnector.onStallTick(com.nuvio.app.features.trakt.TraktPlatformClock.nowEpochMs())) {
+                        liveReconnectFailed = true
+                        errorMessage = liveReconnectFailedMessage
+                        return@repeatOnLifecycle
+                    }
                 }
             }
         }
