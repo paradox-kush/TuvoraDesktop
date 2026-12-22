@@ -96,6 +96,9 @@ fun main(args: Array<String>) {
     configureDesktopChrome()
     configureLinuxSwingGlobalsBeforeAwt()
     installDesktopOpenUriHandler()
+    // Before the menu bar measures its labels: a Mac that lost Java's own fonts crashed there on every
+    // launch (TUVORA-DESKTOP-A).
+    if (DesktopHostOs.current == DesktopHostOs.MACOS) reportMissingFonts(MacLogicalFonts.repairIfMissing())
     // Windows/Linux: make tuvora:// resolve to this app (macOS declares it in Info.plist). Best effort, off-thread.
     DesktopUrlSchemeRegistration.registerBestEffort()
     handleDesktopLaunchArgs(args)
@@ -275,6 +278,12 @@ fun main(args: Array<String>) {
             }
         }
     }
+}
+
+/** One line per affected launch, so Sentry shows whether the repair works on the Macs that need it. */
+private fun reportMissingFonts(outcome: MacLogicalFonts.Outcome) {
+    if (outcome == MacLogicalFonts.Outcome.HEALTHY || !io.sentry.Sentry.isEnabled()) return
+    runCatching { io.sentry.Sentry.captureMessage("Java fonts missing on macOS: $outcome", io.sentry.SentryLevel.WARNING) }
 }
 
 private fun configureDesktopChrome() {

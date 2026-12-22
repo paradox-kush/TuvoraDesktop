@@ -5,6 +5,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.window.FrameWindowScope
 import androidx.compose.ui.window.MenuBar
+import com.nuvio.app.MacLogicalFonts
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.window_menu_close
 import nuvio.composeapp.generated.resources.window_menu_file
@@ -23,6 +24,8 @@ internal fun FrameWindowScope.MacosAppMenuBar(
     onMinimizeRequest: () -> Unit,
 ) {
     if (DesktopHostOs.current != DesktopHostOs.MACOS) return
+    // Without Java's fonts the menu's first label measurement crashes the app; it runs without a menu instead.
+    if (!MacLogicalFonts.usable) return
 
     MenuBar {
         Menu(stringResource(Res.string.window_menu_file)) {
