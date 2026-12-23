@@ -87,4 +87,16 @@ class DiagTrailPolicyTest {
         assertEquals("other", DiagTrailPolicy.threadLabel("OkHttp pro.provider.tv"))
         assertEquals("other", DiagTrailPolicy.threadLabel("x".repeat(80)))
     }
+
+    @Test
+    fun `a live failure line keeps every Stalker fact`() {
+        val fields = linkedMapOf<String, Any>(
+            "surface" to "live", "engine" to "libmpv", "category" to "http_404", "phase" to "open",
+            "ext_class" to "none", "res_class" to "unknown", "http_class" to "404", "attempt_n" to 1,
+            "stalker_identity" to "neutral", "stalker_link" to "minted", "stream_host" to "other",
+            "lineup_age" to "lt24h", "lineup_fetch" to "failed",
+        )
+        val clean = DiagTrailPolicy.sanitize(entry(code = "playback_failed", fields = fields))!!
+        assertEquals(fields, clean.fields)
+    }
 }
